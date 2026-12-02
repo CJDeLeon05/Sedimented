@@ -15,7 +15,7 @@ namespace Sedimented
     /// </summary>
     public class SedimentedAI : MonoBehaviour
     {
-        public enum State { Spawn, Roam, Chase, Attack, Shh, Blackout, Resume, Stun, Despawn, Dead, Investigate }
+        public enum State { Spawn, Roam, Chase, Attack, Shh, Blackout, Resume, Stun, Despawn, Dead, Investigate, Leave }
 
         public Transform model;
         public AudioSource music;
@@ -52,6 +52,10 @@ namespace Sedimented
         private float syncTimer;
         private float quietFor;               // seconds since anyone was in range (for the teleport)
         private float teleportCooldown;
+        private float lookAround;             // seconds left of the look-round she does when she gives up a chase (every client)
+        private Quaternion lookBase;          // the way she faced when it started
+        private int sentTargetId = -2;        // host: the target view id the clients were last told
+        private float leaveFor;               // host: seconds spent walking away in Leave
         private Material[] skinMats;
         private bool hurtFlashWas;
         private PlayerAvatar caughtPlayer;      // whoever she detected, while the lock lasts
@@ -94,7 +98,18 @@ namespace Sedimented
 
         private void OnDisable() { All.Remove(this); if (music) music.Stop(); if (state == State.Blackout) Blackout.End(); }
 
-        private void OnSpawn() { Set(State.Roam); StartCoroutine(SpawnDiagnostics()); }
+        private void OnSpawn()
+        {
+            if (SemiFunc.IsMasterClientOrSingleplayer())
+            {
+                // the game's placement, as the Robe's own script did: a level point 18-35 m from the players that she fits in;
+                // when there is none she is sent back and tries again in a few seconds
+                if (!SemiFunc.EnemySpawn(enemy)) return;
+                enemy.NavMeshAgent.Warp(enemy.Rigidbody.transform.position);
+                target = null; state = State.Spawn; impulse = true; stateTimer = 0f;
+            }
+            StartCoroutine(SpawnDiagnostics());
+        }
         /// <summary>Logs where the fan arm's bones and the renderer are shortly after spawn and again later, to catch parts that arrive late.</summary>
         private System.Collections.IEnumerator SpawnDiagnostics()
         {
@@ -122,7 +137,7 @@ namespace Sedimented
         /// <summary>States she can be pulled into a chase from: roaming, checking a noise, or walking off to leave (unless the level is ending).</summary>
         private bool CanBeWoken()
         {
-            if (state == State.Roam || state == State.Investigate) return true;
+            if (state == State.Roam || state == State.Investigate || state == State.Leave) return true;
             return state == State.Despawn && enemy.EnemyParent && !enemy.EnemyParent.forceLeave;
         }
         private void OnTouched(PlayerAvatar p)
@@ -205,7 +220,9 @@ namespace Sedimented
             float range = Plugin.Range.Value;
             PlayerAvatar nearest = Nearest(range);
             // late joiners and dropped packets: restate her state every couple of seconds
-            if (SemiFunc.IsMultiplayer() && (syncTimer -= Time.deltaTime) <= 0f) { syncTimer = 2f; photonView.RPC("Sedimented_StateRPC", RpcTarget.Others, (int)state); }
+            if (SemiFunc.IsMultiplayer() && (syncTimer -= Time.deltaTime) <= 0f) { syncTimer = 2f; photonView.RPC("Sedimented_StateRPC", RpcTarget.Others, (int)state); sentTargetId = -2; }
+            int targetId = target ? target.photonView.ViewID : -1;
+            if (SemiFunc.IsMultiplayer() && targetId != sentTargetId) { sentTargetId = targetId; photonView.RPC("Sedimented_TargetRPC", RpcTarget.Others, targetId); }
             // the Limbus habit: when nobody has been near her for a while she simply appears near someone, out of their sight
             quietFor = nearest ? 0f : quietFor + Time.deltaTime;
             teleportCooldown -= Time.deltaTime;
@@ -231,10 +248,13 @@ namespace Sedimented
             {
                 case State.Spawn:
                     if (Impulse()) stateTimer = 1.5f;
-                    if ((stateTimer -= Time.deltaTime) <= 0f) Set(State.Roam);
+                    if (SemiFunc.EnemySpawnIdlePause()) break;                           // the level-start pause: every enemy holds still
+                    if ((stateTimer -= Time.deltaTime) <= 0f) Set(SemiFunc.EnemyForceLeave(enemy) ? State.Leave : State.Roam);
                     break;
 
                 case State.Roam:
+                    if (lookAround > 0f) { enemy.NavMeshAgent.Stop(0.3f); impulse = true; break; }     // she looks round first
+                    if (SemiFunc.EnemyForceLeave(enemy)) { Set(State.Leave); break; }
                     if (Impulse()) { stateTimer = 14f; if (!PickRoamPoint()) stateTimer = 2f; }
                     enemy.NavMeshAgent.OverrideAgent(Plugin.WalkSpeed.Value, enemy.NavMeshAgent.DefaultAcceleration, 0.2f);
                     if (destination != Vector3.zero) enemy.NavMeshAgent.SetDestination(destination);
@@ -265,8 +285,8 @@ namespace Sedimented
                             probing = true; Set(State.Attack); break;
                         }
                         if (there && !searching) { searching = true; stateTimer = 4f; }
-                        if (searching && (stateTimer -= Time.deltaTime) <= 0f) { target = null; Set(State.Roam); break; }
-                        if (lostTimer > 12f) { target = null; Set(State.Roam); break; }
+                        if (searching && (stateTimer -= Time.deltaTime) <= 0f) { GiveUp(); break; }
+                        if (lostTimer > 12f) { GiveUp(); break; }
                         if (searching) { enemy.NavMeshAgent.Stop(0.3f); break; }
                         enemy.NavMeshAgent.OverrideAgent(Plugin.ChaseSpeed.Value, enemy.NavMeshAgent.DefaultAcceleration, 0.2f);
                         enemy.NavMeshAgent.SetDestination(lastSeen);
@@ -348,10 +368,29 @@ namespace Sedimented
                 case State.Investigate:
                     // a noise: walk to it, look around for a moment, carry on
                     if (Impulse()) { stateTimer = 12f; if (NavMesh.SamplePosition(noiseAt, out NavMeshHit nh, 3f, -1)) destination = nh.position; else { Set(State.Roam); break; } }
+                    if (SemiFunc.EnemyForceLeave(enemy)) { Set(State.Leave); break; }
                     enemy.NavMeshAgent.OverrideAgent(Plugin.ChaseSpeed.Value, enemy.NavMeshAgent.DefaultAcceleration, 0.2f);
                     enemy.NavMeshAgent.SetDestination(destination);
                     if (Vector3.Distance(transform.position, destination) < 1.6f) { enemy.NavMeshAgent.Stop(0.3f); stateTimer = Mathf.Min(stateTimer, 3f); }
                     if ((stateTimer -= Time.deltaTime) <= 0f) Set(State.Roam);
+                    break;
+
+                case State.Leave:
+                    // the director's "spread out" (and the level's ending): walk to a point 30-50 m from the players, as the
+                    // Robe does, then carry on roaming; being seen, touched or hit on the way pulls her straight back into a chase
+                    if (Impulse())
+                    {
+                        stateTimer = 5f; leaveFor = 0f;
+                        LevelPoint lp = SemiFunc.LevelPointGetPlayerDistance(transform.position, 30f, 50f);
+                        if (!lp) lp = SemiFunc.LevelPointGetFurthestFromPlayer(transform.position, 5f);
+                        if (!lp || !NavMesh.SamplePosition(lp.transform.position + Random.insideUnitSphere * 3f, out NavMeshHit lh, 5f, -1)) { Set(State.Roam); break; }
+                        destination = lh.position; SemiFunc.EnemyLeaveStart(enemy);
+                    }
+                    leaveFor += Time.deltaTime;
+                    enemy.NavMeshAgent.OverrideAgent(Plugin.WalkSpeed.Value, enemy.NavMeshAgent.DefaultAcceleration, 0.2f);
+                    enemy.NavMeshAgent.SetDestination(destination);
+                    if (enemy.Rigidbody.notMovingTimer > 2f) stateTimer -= Time.deltaTime;
+                    if (Vector3.Distance(transform.position, destination) < 1f || stateTimer <= 0f || leaveFor > 45f) Set(State.Roam);
                     break;
 
                 case State.Despawn:
@@ -414,7 +453,7 @@ namespace Sedimented
         private void MusicLogic()
         {
             if (!music) return;
-            bool hunting = state == State.Roam || state == State.Chase || state == State.Attack || state == State.Resume;
+            bool hunting = state == State.Roam || state == State.Chase || state == State.Attack || state == State.Resume || state == State.Leave;
             float want = hunting ? Plugin.MusicVolume.Value * 0.8f : 0f;          // a touch under the configured level
             bool cut = state == State.Shh || state == State.Blackout;             // red light: dead silence
             musicFade = cut ? 0f : Mathf.MoveTowards(musicFade, want, Time.deltaTime * 0.8f);
@@ -433,6 +472,13 @@ namespace Sedimented
             Vector3 fwd = Vector3.zero; float turnSpeed = 5f;
             if (caughtPlayer) { fwd = caughtPlayer.transform.position - transform.position; turnSpeed = 14f; }   // she snaps round to whoever she caught
             else if ((state == State.Attack || state == State.Shh || state == State.Blackout || (state == State.Chase && enemy.NavMeshAgent.AgentVelocity.magnitude < 0.3f)) && target) fwd = target.transform.position - transform.position;
+            else if (lookAround > 0f)
+            {
+                // she lost you: a slow look to one side, then the other, before she wanders off
+                lookAround -= Time.deltaTime;
+                float a = Mathf.Sin((LookRoundTime - lookAround) * 2.4f) * 65f;
+                fwd = Quaternion.Euler(0f, a, 0f) * (lookBase * Vector3.forward); turnSpeed = 4f;
+            }
             else if (enemy.NavMeshAgent != null && enemy.NavMeshAgent.AgentVelocity.magnitude > 0.15f) fwd = enemy.NavMeshAgent.AgentVelocity;
             fwd.y = 0f;
             if (fwd.sqrMagnitude > 0.01f) { Quaternion want = Quaternion.LookRotation(fwd); facing = facingSet ? Quaternion.Slerp(facing, want, Time.deltaTime * turnSpeed) : want; facingSet = true; }
@@ -483,6 +529,14 @@ namespace Sedimented
 
         // ------------------------------------------------------------------ helpers
         private bool Impulse() { if (!impulse) return false; impulse = false; return true; }
+        private const float LookRoundTime = 2.6f;
+        private void GiveUp()
+        {
+            target = null; Set(State.Roam);
+            LookRPC();
+            if (SemiFunc.IsMultiplayer()) photonView.RPC("Sedimented_LookRPC", RpcTarget.Others);
+        }
+        private void LookRPC() { lookAround = LookRoundTime; lookBase = facingSet ? facing : model.rotation; }
         private static bool Alive(PlayerAvatar p) { return p && !p.deadSet && !p.isDisabled; }
 
         private PlayerAvatar Nearest(float range)
@@ -621,6 +675,17 @@ namespace Sedimented
 
         [PunRPC]
         public void Sedimented_LightsRPC(PhotonMessageInfo info = default) { if (SemiFunc.MasterOnlyRPC(info)) LightsRPC(); }
+
+        [PunRPC]
+        public void Sedimented_LookRPC(PhotonMessageInfo info = default) { if (SemiFunc.MasterOnlyRPC(info)) LookRPC(); }
+
+        [PunRPC]
+        public void Sedimented_TargetRPC(int id, PhotonMessageInfo info = default)
+        {
+            if (!SemiFunc.MasterOnlyRPC(info)) return;
+            target = null;
+            foreach (PlayerAvatar p in SemiFunc.PlayerGetList()) if (p.photonView.ViewID == id) target = p;
+        }
 
         [PunRPC]
         public void Sedimented_MovedRPC(int viewId, PhotonMessageInfo info = default)

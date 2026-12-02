@@ -311,10 +311,20 @@ uu = (np.arange(w) + 0.5) / w; vv = 1.0 - (np.arange(h) + 0.5) / h
 U, V = np.meshgrid(uu, vv); th = U * 2 * math.pi - math.pi; yy = 1.95 + V * (2.95 - 1.95)
 _f = np.sqrt(np.clip(1 - ((yy - HAIR_C[1]) / HAIR_R[1]) ** 2, 0.02, 1))
 P = np.stack([HAIR_R[0] * _f * np.sin(th), yy, HAIR_C[2] + HAIR_R[2] * _f * np.cos(th)], -1); N = np.stack([np.sin(th), 0 * th, np.cos(th)], -1)
-_hair = shade_hair(P, N) * (0.97 + 0.06 * value_noise(h, w, 9, 17, 23))[..., None]
+_hair = shade_hair(P, N)
 rect_fill("hair", _hair)
 _g = hair_strands(P[..., 0], P[..., 1], P[..., 2]); _gf = hair_strands(P[..., 0], P[..., 1], P[..., 2], n=47, width=0.20, wave=0.10)
 height_fill("hair", -(0.7 * _g + 0.25 * _gf).astype(np.float32))
+
+# ---------------------------------------------------------------- the locks: cream, darker toward the tip, strands running down them
+x0, y0, w, h = rects["lock"]
+U, Vv = np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h)       # V: 0 at the root, 1 at the tip
+k = 0.12 + 0.45 * smooth((Vv - 0.55) / 0.4)
+col = HAIR_COLOUR[None, None, :] * (1 - k[..., None]) + HAIR_SHADOW[None, None, :] * k[..., None]
+wave = 0.06 * np.sin(Vv * 9 + U * 4)
+g = np.exp(-((((U * 5 + wave) % 1.0) - 0.5) / 0.13) ** 2); gf = np.exp(-((((U * 19 + wave * 2) % 1.0) - 0.5) / 0.2) ** 2)
+col = col * (1 - 0.14 * g - 0.04 * gf)[..., None] * (1 - 0.22 * smooth((np.abs(U - 0.5) - 0.38) / 0.1))[..., None]
+rect_fill("lock", col.astype(np.float32)); height_fill("lock", -(0.7 * g + 0.25 * gf).astype(np.float32))
 
 # ---------------------------------------------------------------- face: projected from the sprite over the face grid, as before
 face = next(p for p in parts if p.name == "Face")
@@ -353,7 +363,7 @@ ao_path = os.path.join(MODEL_DIR, "ao_v2.png")
 if os.path.exists(ao_path):
     ao = np.asarray(Image.open(ao_path).convert("L").resize((ATLAS, ATLAS), Image.BILINEAR)).astype(np.float32) / 255
     ao = ao[::-1]                                     # Blender images are bottom-up
-    for name in ("skirt", "overskirt", "sash", "torso", "sleeve_R", "sleeve_L", "hair"):
+    for name in ("skirt", "overskirt", "sash", "torso", "sleeve_R", "sleeve_L"):      # not the hair: its island bakes black
         x0, y0, w, h = rects[name]
         occ = ao[y0:y0 + h, x0:x0 + w]
         atlas[y0:y0 + h, x0:x0 + w] *= (1 - AO_STRENGTH + AO_STRENGTH * occ ** 1.4)[..., None]

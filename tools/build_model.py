@@ -251,7 +251,7 @@ def shade_hair(P, N):
     col = col * (1.0 + 0.03 * np.cos(14 * th) * smooth((P[..., 1] - 2.25) / 0.3))[..., None]
     col = col * (1.0 + 0.04 * np.clip(N[..., 1], 0, 1))[..., None]
     g = hair_strands(P[..., 0], P[..., 1], P[..., 2]); gf = hair_strands(P[..., 0], P[..., 1], P[..., 2], n=47, width=0.20, wave=0.10)
-    col = col * (1.0 - 0.17 * g - 0.05 * gf)[..., None]              # the gathered strands, and fine streaks between them
+    col = col * (1.0 - 0.14 * g - 0.04 * gf)[..., None]              # the gathered strands, and fine streaks between them
     return np.clip(col, 0, 1)
 
 def shade(P, N, variant):
@@ -781,7 +781,7 @@ def hair_strands(X, Y_, Z, n=9, width=0.11, wave=0.10):
     cp = vx * _bp[0] + vy * _bp[1] + vz * _bp[2]
     az = np.arctan2(vx * _be2[0] + vy * _be2[1] + vz * _be2[2], vx * _be1[0] + vy * _be1[1] + vz * _be1[2])
     psi = np.arccos(np.clip(cp, -1, 1))
-    az = az + wave * np.sin(2.0 * psi + 3.0 * az)                       # a gentle sweep, not ruler-straight
+    az = az + wave * np.sin(2.0 * psi + 3.0 * az) + 0.09 * np.sin(2.0 * az + 1.0)   # a gentle sweep, unevenly spaced
     m = ((az * n / (2 * np.pi)) % 1.0) - 0.5
     g = np.exp(-(m / width) ** 2)
     g = g * smooth((psi - 0.32) / 0.25) * smooth((2.45 - psi) / 0.35)
@@ -801,8 +801,7 @@ def hair_hem(X, Z):
     th = np.arctan2(X, -(Z - HAIR_C[2]))                                 # 0 = back, +-pi = front, + = her right
     y = 2.17 + 0.05 * np.exp(-(th / 0.35) ** 2) - 0.07 * np.exp(-((np.abs(th) - 0.85) / 0.30) ** 2)
     left_front = smooth((-th - 1.25) / 0.25) * smooth((2.95 + th) / 0.2)
-    tip = np.clip(1 - np.abs(th + 2.0) / 0.55, 0, 1)
-    return y + left_front * (0.17 - 0.08 * tip)
+    return y + left_front * 0.17                                         # the short lock (LOCK_L) hangs below this
 # her right: a flat lock lying on the cheek, wide along the hair and thin across it, curving forward to a point past the jaw
 LOCK = [((0.17, 2.74, 0.06), 0.070, 0.030), ((0.245, 2.60, 0.13), 0.075, 0.034), ((0.26, 2.44, 0.21), 0.070, 0.032), ((0.245, 2.30, 0.26), 0.058, 0.026),
         ((0.225, 2.17, 0.29), 0.040, 0.018), ((0.20, 2.06, 0.31), 0.022, 0.011), ((0.175, 1.97, 0.325), 0.004, 0.003)]
@@ -815,16 +814,42 @@ def _catmull_rom(pts, sub):
             out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
     out.append(P[-1]); return np.array(out)
 _LOCK_DENSE = _catmull_rom([(*c, w, t) for c, w, t in LOCK], 8)      # (x, y, z, width, thickness) along one smooth curve
+# her left: a shorter lock down the cheek, ending in a point at about mouth level
+LOCK_L = [((-0.17, 2.74, 0.06), 0.070, 0.030), ((-0.245, 2.60, 0.13), 0.074, 0.033), ((-0.26, 2.47, 0.20), 0.062, 0.028),
+          ((-0.24, 2.37, 0.245), 0.042, 0.020), ((-0.215, 2.29, 0.27), 0.016, 0.009), ((-0.20, 2.25, 0.28), 0.003, 0.002)]
+_LOCK_L_DENSE = _catmull_rom([(*c, w, t) for c, w, t in LOCK_L], 8)
 def lock_field(X, Y_, Z):
     """The long lock as one smooth tapered blade: a plain union of many short pieces along a spline (a smooth union
     of a few long pieces bulged at every joint)."""
     d = None
-    for a, b in zip(_LOCK_DENSE, _LOCK_DENSE[1:]):
-        s = sd_blade(X, Y_, Z, a[:3], b[:3], a[3], b[3], a[4], b[4], HAIR_C[2])
-        d = s if d is None else np.minimum(d, s)
+    for dense in (_LOCK_DENSE, _LOCK_L_DENSE):
+        for a, b in zip(dense, dense[1:]):
+            s = sd_blade(X, Y_, Z, a[:3], b[:3], a[3], b[3], a[4], b[4], HAIR_C[2])
+            d = s if d is None else np.minimum(d, s)
     return d
+def lock_coords(X, Y_, Z):
+    """For points on or near the locks: distance to the nearer lock, the coordinate across its width s (0..1) and
+    along its length t (0 at the root, 1 at the tip), taken from the nearest piece of it."""
+    best = None; S_ = None; T_ = None
+    for dense in (_LOCK_DENSE, _LOCK_L_DENSE):
+        n = len(dense) - 1
+        for k, (a, b) in enumerate(zip(dense, dense[1:])):
+            sd = sd_blade(X, Y_, Z, a[:3], b[:3], a[3], b[3], a[4], b[4], HAIR_C[2])
+            ab = b[:3] - a[:3]; L2 = float(ab @ ab); u = ab / math.sqrt(L2)
+            tt = np.clip(((X - a[0]) * ab[0] + (Y_ - a[1]) * ab[1] + (Z - a[2]) * ab[2]) / L2, 0, 1)
+            cx = a[0] + ab[0] * tt; cy = a[1] + ab[1] * tt; cz_ = a[2] + ab[2] * tt
+            rl = np.maximum(np.sqrt(cx * cx + (cz_ - HAIR_C[2]) ** 2), 1e-6); nx = cx / rl; nz = (cz_ - HAIR_C[2]) / rl
+            wx = u[1] * nz; wy = u[2] * nx - u[0] * nz; wz = -u[1] * nx                   # across the lock's width
+            wn = np.maximum(np.sqrt(wx * wx + wy * wy + wz * wz), 1e-6)
+            w = a[3] + (b[3] - a[3]) * tt
+            s = 0.5 + 0.5 * ((X - cx) * wx + (Y_ - cy) * wy + (Z - cz_) * wz) / (wn * np.maximum(w, 1e-3))
+            t = (k + tt) / n
+            if best is None: best, S_, T_ = sd, s, t
+            else:
+                m = sd < best; best = np.where(m, sd, best); S_ = np.where(m, s, S_); T_ = np.where(m, t, T_)
+    return best, S_, T_
 def hair_field(X, Y_, Z):
-    d = sd_ellipsoid(X, Y_, Z, HAIR_C, HAIR_R) + 0.006 * hair_strands(X, Y_, Z)     # grooves where the strands gather
+    d = sd_ellipsoid(X, Y_, Z, HAIR_C, HAIR_R) + 0.0045 * hair_strands(X, Y_, Z)    # grooves where the strands gather
     # the face window: an arch, narrow at the brow and widening down to the jaw, open to the front
     # the hairline is an arch (measured on the sprite: 2.70 m at the centre, 2.57 at the temples 19 cm out), and the
     # window widens from 19 cm half-width at the temples to 27 cm at the jaw

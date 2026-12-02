@@ -237,6 +237,7 @@ place("face", 16, 2016, 768, 512)         # the projected face, as before
 place("fan", 800, 2016, 400, 692)         # fan crop rect (same size the generator uses at 4x)
 for i, key in enumerate(SOLIDS): place("solid:" + key, 16 + (i % 12) * 330, 2740 + (i // 12) * 330, 320, 320)
 place("fanleaf", 1230, 2016, 400, 400); place("ribbon", 1650, 2016, 64, 400)
+place("lock", 1730, 2016, 360, 540)       # the two locks: u across the lock, v down it (strands run along it)
 
 def rect_uv(name, u, v):
     x, y, w, h = rects[name]
@@ -278,13 +279,9 @@ def split_seam(verts, faces, normals, uvs, weights, extra):
     cache = {}
     for f in faces:
         us = [uvs[i][0] for i in f]
-        if max(us) - min(us) < 0.5 * 0: continue
-        # work in rect-local u: a straddle shows as a jump of more than half the rect width
-        for k in range(3):
-            i = f[k]
-            if uvs[i][0] - min(us) > 0.5 * (max(us) - min(us)) and (max(us) - min(us)) > 0.35:
-                pass
-        if (max(us) - min(us)) > 0.35:
+        rw = rects[extra[f[0]]][2] / ATLAS if isinstance(extra[f[0]], str) and extra[f[0]] in rects else 0
+        # a straddle shows as a jump of more than a third of the island's own width
+        if rw > 0 and (max(us) - min(us)) > 0.35 * rw:
             # duplicate the vertices on the "high u" side with u shifted down by the rect width
             hi = [i for i in f if uvs[i][0] > (min(us) + max(us)) / 2]
             for k in range(3):
@@ -323,8 +320,28 @@ for t in range(len(bf)):
     faces2.append(corners)
 bv, bf, bn, buv, BW, bown = np.array(nv2, np.float32), np.array(faces2, np.int64), np.array(nn2, np.float32), uv2, bw2, own2
 bv, bf, bn, buv, BW, bown = split_seam(bv, bf, bn, buv, BW, bown)
+# the locks get their own island (their texture runs along them, not round the head)
+_LD, _LS, _LT = lock_coords(hv[:, 0], hv[:, 1], hv[:, 2])
+_HD = sd_ellipsoid(hv[:, 0], hv[:, 1], hv[:, 2], HAIR_C, HAIR_R)
+is_lock = (_LD < 0.015) & (_HD > 0.012)                 # on a lock, clear of the head's shell
 huv = [hair_uv2(P) for P in hv]
-hv, hf, hn, huv, HBW, _ = split_seam(hv, hf, hn, huv, HBW, ["hair"] * len(hv))
+huv_lock = [rect_uv("lock", float(np.clip(_LS[i], 0, 1)), float(np.clip(1 - _LT[i], 0, 1))) for i in range(len(hv))]
+def split_rects(verts, faces, normals, uv_a, uv_b, in_b, weights, name_a, name_b):
+    """Each triangle takes island A or island B (B when at least two of its corners lie in B); a corner used by
+    both islands is duplicated, so no triangle spans two islands."""
+    verts = list(map(list, verts)); normals = list(map(list, normals)); weights = list(weights)
+    uvs = [list(u) for u in uv_a]; extra = [name_a] * len(verts); faces = [list(f) for f in faces]; alt = {}
+    for f in faces:
+        if sum(1 for i in f if in_b[i]) < 2: continue
+        for k in range(3):
+            i = f[k]
+            if i not in alt:
+                alt[i] = len(verts); verts.append(list(verts[i])); normals.append(list(normals[i])); weights.append(weights[i]); uvs.append(list(uv_b[i])); extra.append(name_b)
+            f[k] = alt[i]
+    return np.array(verts, np.float32), np.array(faces, np.int64), np.array(normals, np.float32), uvs, weights, extra
+hv, hf, hn, huv, HBW, HEX = split_rects(hv, hf, hn, huv, huv_lock, is_lock, HBW, "hair", "lock")
+print(f"lock island: {int(is_lock.sum())} verts")
+hv, hf, hn, huv, HBW, _ = split_seam(hv, hf, hn, huv, HBW, HEX)
 print(f"seams split: body {len(bv)} verts, hair {len(hv)} verts")
 
 # ---------------------------------------------------------------- hands with jointed fingers, cuff lace seated in the rim, kept parts
