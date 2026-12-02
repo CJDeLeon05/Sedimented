@@ -1,8 +1,8 @@
 {
-    "name": "Sedimented",
-    "version_number": "0.2.0",
-    "website_url": "",
-    "description": "The Sedimented (Limbus Company) as a rigged 3D model for R.E.P.O.",
+    "name": "TheSedimented",
+    "version_number": "1.0.0",
+    "website_url": "https://github.com/CJDeLeon05/Sedimented",
+    "description": "Adds The Sedimented boss from Limbus Company, Canto X",
     "dependencies": [
         "BepInEx-BepInExPack-5.4.2305",
         "Zehs-REPOLib-4.5.1"

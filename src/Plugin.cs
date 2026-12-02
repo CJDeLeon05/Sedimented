@@ -14,9 +14,9 @@ namespace Sedimented
     [BepInDependency("REPOLib", BepInDependency.DependencyFlags.HardDependency)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "bigbootyteam.sedimented";
-        public const string Name = "Sedimented";
-        public const string Version = "0.2.0";
+        public const string Guid = "bigbootyteam.thesedimented";
+        public const string Name = "TheSedimented";
+        public const string Version = "1.0.0";
         public const float BodyHeight = 2.4f;     // her physics capsule; the model's feet sit at its bottom
 
         internal static Plugin Instance;
@@ -106,7 +106,7 @@ namespace Sedimented
             StartCoroutine(Sounds.LoadAll(dir));
             StartCoroutine(WarmAtlas());
             new Harmony(Guid).PatchAll(typeof(Patches));
-            Log.LogInfo("Sedimented " + Version + " loaded; she is registered when the enemy director wakes up.");
+            Log.LogInfo(Name + " " + Version + " loaded; she is registered when the enemy director wakes up.");
         }
 
         /// <summary>Blits the atlas for a few seconds so its full mip chain is uploaded before she is ever drawn.</summary>
