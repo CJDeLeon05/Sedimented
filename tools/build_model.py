@@ -605,7 +605,7 @@ torso_profile = [
     (Y(118), 0.14, 0.07, 0.10, 0.075),
     (Y(115), 0.00, 0.00, 0.00, 0.07),
 ]
-BOW_Y, BOW_Z = Y(140), 0.08 + 0.20          # the knot of the chest bow sits on the bodice front
+BOW_Y, BOW_Z = Y(147), 0.08 + 0.20          # the knot of the chest bow sits on the bodice front, under the collar's ring
 def torso_relief(th, yy, r):
     front = np.clip(-np.cos(th), 0, None)
     lateral = np.arctan2(np.sin(th), -np.cos(th)) * 0.21   # ~metres sideways across the front

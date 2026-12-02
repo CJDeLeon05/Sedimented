@@ -335,7 +335,7 @@ def sd_ellip_axes(X, Y_, Z, c, ax, up, r_along, r_side, r_thick):
     q = np.sqrt((a / r_along) ** 2 + (b / r_side) ** 2 + (t / r_thick) ** 2)
     return (q - 1.0) * min(r_along, r_side, r_thick)
 
-def smooth_hand(tag, bone_name, wrist, palm_dir, palm_normal, spread, lengths, curl_dir, colour="bone", thumb=None):
+def smooth_hand(tag, bone_name, wrist, palm_dir, palm_normal, spread, lengths, curl_dir, colour="bone", thumb=None, curl_k=0.55):
     """One blended field: a flat palm, five two-segment fingers that curl at a knuckle, optional thumb.
     Returns a mesh (verts, faces, normals) plus per-vertex bone names and a 0..1 'reach' for the colour gradient."""
     wrist = np.array(wrist, np.float32); palm_dir = unit(palm_dir); palm_normal = unit(palm_normal)
@@ -345,7 +345,7 @@ def smooth_hand(tag, bone_name, wrist, palm_dir, palm_normal, spread, lengths, c
     for k, (sx, L) in enumerate(zip(spread, lengths)):
         base = palm_end - palm_dir * 0.03 + side * sx
         d = unit(palm_dir + side * (sx * 2.2)); L = (L + 0.05) * 0.8
-        mid = base + d * (L * 0.55); d2 = unit(d + curl * 0.55); tip = mid + d2 * (L * 0.45)
+        mid = base + d * (L * 0.55); d2 = unit(d + curl * curl_k); tip = mid + d2 * (L * 0.45)
         jname = f"Finger_{tag}{k}"; FINGER_BONES.append((jname, bone_name, tuple(map(float, mid))))
         chains.append((base, mid, tip, jname))
     def field(X, Y_, Z):
@@ -373,12 +373,15 @@ def smooth_hand(tag, bone_name, wrist, palm_dir, palm_normal, spread, lengths, c
         bones.append(best); reach.append(float(np.clip(np.dot(P - wrist, palm_dir) / 0.33, 0, 1)))
     HAND_MESHES.append((v, f, n, bones, reach, colour))
 
+FAN_NORMAL = unit(np.array(fan_n, np.float32))                  # the leaf's front-face normal (the generator's fan_n)
+FAN_SHIFT = -0.05 * FAN_NORMAL                                   # the fan is moved back behind the hand by this much
 thumb_pts = None
 for p in parts:
     if p.name == "Thumb_R":
-        # the old thumb polytube's path: its ring centres
-        c = p.pos.mean(axis=1); thumb_pts = (c[0], c[len(c) // 2], c[-1])
-smooth_hand("R", HA_R, WR_R, fan_base - np.array(WR_R), fan_n, (-0.055, -0.028, 0.0, 0.028, 0.055), (0.20, 0.25, 0.28, 0.25, 0.20), -fan_n, "bone_sed", thumb=thumb_pts)
+        # the old thumb polytube's path: its ring centres, brought forward to the front of the leaf
+        c = p.pos.mean(axis=1) + FAN_NORMAL * 0.03; thumb_pts = (c[0], c[len(c) // 2], c[-1])
+_pd = np.array(fan_base) - np.array(WR_R); _pd = unit(_pd - FAN_NORMAL * np.dot(_pd, FAN_NORMAL))   # along the leaf, not through it
+smooth_hand("R", HA_R, WR_R, _pd, FAN_NORMAL, (-0.055, -0.028, 0.0, 0.028, 0.055), (0.20, 0.25, 0.28, 0.25, 0.20), -FAN_NORMAL, "bone_sed", thumb=thumb_pts, curl_k=0.40)
 lap_dir = unit((0.18, -0.72, 0.68))
 smooth_hand("L", HA_L, WR_L, lap_dir, unit((0.1, 0.5, 0.85)), (-0.05, -0.025, 0.0, 0.025, 0.05), (0.24, 0.30, 0.32, 0.29, 0.23), (0.0, -1.0, 0.15))
 # cuff lace: a ring just inside the cone's rim, thick enough to overlap it
@@ -458,7 +461,7 @@ def rehome(uv):
             X0, Y0, W, H = tgt
             return [(X0 + lu * W) / ATLAS, 1 - (Y0 + lv * H) / ATLAS]
     return [uv[0], uv[1]]
-fan_v = [gV[i] for i in range(v0, v1)]; fan_n = [gN[i] for i in range(v0, v1)]
+fan_v = [[float(gV[i][k]) + float(FAN_SHIFT[k]) for k in range(3)] for i in range(v0, v1)]; fan_n = [gN[i] for i in range(v0, v1)]
 fan_uv = [rehome(gUV[i]) for i in range(v0, v1)]; fan_bw = [gBW[i] for i in range(v0, v1)]
 fan_tri = [t - v0 for t in gTRI[t0_:t1_]]
 fan_vc = [[0.45, 0.3, 0.45]] * len(fan_v)
@@ -466,6 +469,8 @@ print(f"fan: {len(fan_v)} verts, {len(fan_tri)//3} tris")
 
 # ---------------------------------------------------------------- bones and export
 bones_out = [{"name": n, "parent": (BONE_INDEX[p] if p else -1), "pos": [float(c) for c in pos]} for n, p, pos in BONES]
+for b in bones_out:
+    if b["name"] in ("Fan", "Streamer_1", "Streamer_2"): b["pos"] = [b["pos"][k] + float(FAN_SHIFT[k]) for k in range(3)]   # the fan's bones go with it
 bidx = dict(BONE_INDEX)
 for (jname, parent, pos) in FINGER_BONES:
     bidx[jname] = len(bones_out); bones_out.append({"name": jname, "parent": bidx[parent], "pos": list(pos)})
