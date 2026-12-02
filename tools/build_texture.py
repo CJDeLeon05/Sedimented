@@ -126,10 +126,21 @@ vv = 1.0 - (np.arange(h) + 0.5) / h; yy = (vv * SKIRT_TOP)[:, None]            #
 upper = zone_cloth(h, w, 2.6, SKIRT_TOP, 11, WHITE, [(LILAC, 0.22), (VIOLET, 0.08)])
 lower = zone_cloth(h, w, 2.6, SKIRT_TOP, 11, LILAC, [(VIOLET, 0.22), (PINK, 0.12)])
 ruffle = zone_cloth(h, w, 2.6, SKIRT_TOP, 17, HEM, [(HEM_LT, 0.25), (VIOLET, 0.15)], cells_m=0.14)
-wU = smooth((yy - Y(255)) / (Y(215) - Y(255))) * np.ones((1, w))                # white from the mid skirt up
-wR = smooth((Y(327) - yy) / 0.03) * np.ones((1, w))                             # ruffles below the first tier edge
-cloth = lower * (1 - wU[..., None]) + upper * wU[..., None]
-cloth = cloth * (1 - wR[..., None]) + ruffle * wR[..., None]
+# the lilac bleeds up into the white along a hard, uneven border: tongues of lilac reach up, islands of each
+# colour sit across the line, and the border is inked like every other patch edge
+u_line = (np.arange(w) + 0.5) / w
+border = Y(248) + 0.10 * (np.sin(u_line * 2 * math.pi * 3 + 0.4) + 0.6 * np.sin(u_line * 2 * math.pi * 7 + 2.0) + 0.4 * np.sin(u_line * 2 * math.pi * 13 + 1.1)) / 2
+wob = value_noise(h, w, 6, 14, 71) - 0.5
+is_upper = (yy > border[None, :] + 0.12 * wob)
+cloth = np.where(is_upper[..., None], upper, lower)
+wR = (yy < Y(327) + 0.012 * np.sin(u_line * 2 * math.pi * 11)[None, :])
+cloth = np.where(wR[..., None], ruffle, cloth)
+edge = np.zeros((h, w), bool)
+for dy, dx in ((0, 1), (1, 0)): edge |= (np.roll(is_upper, (dy, dx), (0, 1)) != is_upper) | (np.roll(wR, (dy, dx), (0, 1)) != wR)
+ink = edge.astype(np.float32)
+for _ in range(3): ink = np.maximum.reduce([ink, np.roll(ink, 1, 0), np.roll(ink, -1, 0), np.roll(ink, 1, 1), np.roll(ink, -1, 1)])
+ink = (ink + np.roll(ink, 1, 0) + np.roll(ink, -1, 0) + np.roll(ink, 1, 1) + np.roll(ink, -1, 1)) / 5
+cloth = cloth * (1 - ink[..., None] * 0.85) + np.array([0.05, 0.03, 0.05], np.float32) * ink[..., None] * 0.85
 uu = (np.arange(w) + 0.5) / w; th_gen = (uu * 2 * math.pi)[None, :]             # generator theta: 0 = back, pi = front
 # fold strokes at the relief troughs, growing downward; wider lower down
 f = smooth((Y(183) - yy) / (Y(183) - Y(300)))
@@ -218,10 +229,19 @@ x0, y0, w, h = rects["overskirt"]
 cloth = zone_cloth(h, w, 2.6, Y(182) - Y(312), 41, FLESH, [(WINE, 0.34), (ROSE, 0.10)], outline=0.35, cells_m=0.22)
 vv = 1.0 - (np.arange(h) + 0.5) / h; yy = (Y(312) + vv * (Y(182) - Y(312)))[:, None]
 uu = (np.arange(w) + 0.5) / w; th_gen = (uu * 2 * math.pi)[None, :]
-# the three tiers at the back are shadowed under each fold
-back = np.clip(np.cos(th_gen), 0, None) ** 1.5
-tier_shadow = sum(np.exp(-((yy - y0_) / 0.03) ** 2) * smooth((yy - y0_) / 0.03 + 1) for y0_ in (Y(212), Y(240), Y(268))) * back
-cloth = cloth * (1 - np.clip(tier_shadow, 0, 1)[..., None] * 0.5) + WINE * np.clip(tier_shadow, 0, 1)[..., None] * 0.5
+# under each rolled swag a hard band of wine shadow, sagging with the swag; its top edge inked
+back = np.clip(np.cos(th_gen), 0, None) ** 1.2
+shadow = np.zeros((h, w), bool)
+for y0_ in (Y(212), Y(240), Y(268)):
+    yc = y0_ - 0.05 * np.cos(th_gen) ** 2
+    shadow |= (yy < yc - 0.035) & (yy > yc - 0.085 - 0.02 * back)
+shadow &= (back > 0.15)
+cloth = np.where(shadow[..., None], cloth * 0.45 + WINE * 0.55, cloth)
+edge = np.zeros((h, w), bool)
+for dy, dx in ((0, 1), (1, 0)): edge |= np.roll(shadow, (dy, dx), (0, 1)) != shadow
+ink = edge.astype(np.float32)
+for _ in range(2): ink = np.maximum.reduce([ink, np.roll(ink, 1, 0), np.roll(ink, -1, 0), np.roll(ink, 1, 1), np.roll(ink, -1, 1)])
+cloth = cloth * (1 - ink[..., None] * 0.8) + np.array([0.05, 0.03, 0.05], np.float32) * ink[..., None] * 0.8
 rect_fill("overskirt", cloth)
 x0, y0, w, h = rects["sash"]
 band = np.broadcast_to(PLUM, (h, w, 3)) * (0.9 + 0.2 * value_noise(h, w, 2, 40, 5))[..., None]

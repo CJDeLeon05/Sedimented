@@ -746,9 +746,10 @@ RAW_MESHES = [(_hv, _hf, _hn, hair_uv, hair_weights)]
 # (the pointed side tips are cut from the hair shell itself, see hair_hem_cut)
 
 # ----------------------------------------------------------------------------- arms (sleeves)
-puff = [(0, 0.05), (0.08, 0.14), (0.3, 0.15), (0.6, 0.11), (0.95, 0.095), (1, 0.03)]
+# puffed at the shoulder, then a tight sleeve down to the elbow, where the cone opens
+puff = [(0, 0.05), (0.06, 0.14), (0.22, 0.145), (0.36, 0.075), (0.6, 0.06), (0.95, 0.058), (1, 0.05)]
 # pagoda sleeve: a cone that opens from the elbow to a wide cuff at the wrist, open-ended with a dark lining
-fore = [(0, 0.03), (0.04, 0.085), (0.3, 0.10), (0.7, 0.15), (1, 0.205)]
+fore = [(0, 0.055), (0.05, 0.068), (0.3, 0.10), (0.7, 0.15), (1, 0.205)]
 fore_in = [(0, 0.0), (0.03, 0.075), (0.3, 0.090), (0.7, 0.140), (1, 0.196)]   # closed at the elbow end
 parts.append(tube("UpperArm_R", SH_R, EL_R, puff, 20, 12, tube_weights(UA_R, LA_R)))
 parts.append(tube("UpperArm_L", SH_L, EL_L, puff, 20, 12, tube_weights(UA_L, LA_L)))

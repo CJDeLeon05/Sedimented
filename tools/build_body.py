@@ -35,11 +35,14 @@ print(f"generator definitions loaded in {time.time() - t0:.0f} s")
 
 # ---------------------------------------------------------------- fields
 def skirt_relief_v2(th, yy, r):
-    """The generator's folds and bustle, with the two scalloped tiers deep enough to survive smoothing."""
+    """Not a clean bell: the regular folds plus irregular bulges of varying depth, and bigger, uneven ruffle tiers."""
     base = skirt_relief(th, yy, r)
+    f = smooth((Y(183) - yy) / (Y(183) - Y(300)))
+    lumps = 0.040 * f * (np.sin(5.0 * th + 1.1) + 0.6 * np.sin(9.0 * th + 2.3 + 3.0 * yy) + 0.45 * np.sin(14.0 * th - 1.7 * yy + 0.4))
     tier1 = smooth((yy - Y(332)) / (Y(300) - Y(332))) * smooth((Y(298) - yy) / 0.06)
     tier2 = smooth((yy - Y(360)) / (Y(332) - Y(360))) * smooth((Y(330) - yy) / 0.05)
-    return base + 0.035 * tier1 * np.abs(np.sin(11 * th + 0.4)) + 0.040 * tier2 * np.abs(np.sin(13 * th))
+    scallop = 0.045 * tier1 * np.abs(np.sin(11 * th + 0.4)) * (1 + 0.5 * np.sin(3 * th)) + 0.050 * tier2 * np.abs(np.sin(13 * th)) * (1 + 0.5 * np.sin(4 * th + 1))
+    return base + lumps + scallop
 
 def lathe_sdf(profile, X, Y_, Z, relief=None):
     prof = sorted(profile, key=lambda r: r[0])
@@ -78,14 +81,28 @@ def body_fields(X, Y_, Z):
     f["skirt"] = lathe_sdf(skirt_profile, X, Y_, Z, relief=skirt_relief_v2)
     f["torso"] = lathe_sdf(torso_profile, X, Y_, Z, relief=torso_relief)
     f["neck"] = sd_capsule(X, Y_, Z, NECK_A, NECK_B, 0.075, 0.075)
-    over = lathe_sdf(over_profile, X, Y_, Z, relief=over_relief)
-    shell = np.abs(over) - 0.014
-    # she faces +Z: phi is the angle from straight ahead.  The drape is open at the centre front (two panels
-    # hang either side of the opening) and runs all the way round the back; its hem sits at about row 250
-    rh = np.maximum(np.sqrt(X * X + Z * Z), 1e-6); phi = np.arccos(np.clip(Z / rh, -1, 1))
-    opening = 0.42 + 0.28 * smooth((Y(200) - Y_) / 0.5)                 # the panels part more the lower they hang
+    # the drape, sculpted like the sprite: three rolled swags across the back, each sagging at the centre and
+    # rolling out as a thick fold; two loose panels at the front that taper to hanging points
+    def drape_relief(th, yy, r):                      # th: 0 at the back
+        back = np.clip(np.cos(th), 0, None) ** 1.2
+        rolls = 0
+        for y0, amp in ((Y(212), 0.075), (Y(240), 0.085), (Y(268), 0.07)):
+            yc = y0 - 0.05 * np.cos(th) ** 2                # the swag sags at the centre back
+            rolls = rolls + amp * np.exp(-((yy - yc) / 0.045) ** 2) * (0.35 + 0.65 * back)
+        gather = 0.012 * np.cos(7 * th + 1.0) * smooth((Y(195) - yy) / 0.3)
+        return rolls + gather
+    over = lathe_sdf(over_profile, X, Y_, Z, relief=drape_relief)
+    shell = np.abs(over) - 0.022                                          # thick cloth
+    rh = np.maximum(np.sqrt(X * X + Z * Z), 1e-6); phi = np.arccos(np.clip(Z / rh, -1, 1))   # 0 straight ahead
+    opening = 0.40 + 0.30 * smooth((Y(200) - Y_) / 0.5)
     shell = np.maximum(shell, (opening - phi) * 0.35)
-    back = np.clip(-Z / rh, 0, None); hem = Y(246) - back * 0.03
+    # hem: the front panels hang to a point at their inner edge and rise toward the sides; the back swags
+    # end in a scalloped edge that sags at the centre
+    side = smooth((phi - opening) / (1.35 - opening))                     # 0 at the panel's inner edge, 1 by the side
+    hem_front = Y(258) + side * (Y(222) - Y(258))
+    hem_back = Y(250) - 0.03 * np.cos(phi) ** 2 + 0.025 * np.abs(np.sin(4.5 * phi + 0.3))
+    is_back = smooth((phi - 1.2) / 0.3)
+    hem = hem_front * (1 - is_back) + hem_back * is_back
     f["overskirt"] = np.maximum(shell, hem - Y_).astype(np.float32)
     sash = lathe_sdf(sash_profile, X, Y_, Z, relief=lambda th, yy, r: 0.004 * np.cos(16 * th))
     f["sash"] = (np.abs(sash) - 0.014).astype(np.float32)
