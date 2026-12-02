@@ -16,7 +16,7 @@
 
     <GameDir>Z:\SteamLibrary\steamapps\common\REPO</GameDir>
     <ManagedDir>$(GameDir)\REPO_Data\Managed</ManagedDir>
-    <ProfileDir>$(MSBuildProjectDirectory)\..</ProfileDir>
+    <ProfileDir>C:\Users\chris\AppData\Roaming\r2modmanPlus-local\REPO\profiles\tv test</ProfileDir>
     <PluginsDir>$(ProfileDir)\BepInEx\plugins</PluginsDir>
     <InstallDir>$(PluginsDir)\bigbootyteam-Sedimented-local</InstallDir>
   </PropertyGroup>
