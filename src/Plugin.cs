@@ -175,6 +175,7 @@ namespace Sedimented
                     if (m.HasProperty(prop)) { m.SetTexture(prop, tex); break; }
                 if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
                 if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.black);
+                if (m.HasProperty("_EmissionTexture")) m.SetTexture("_EmissionTexture", Texture2D.whiteTexture);   // the shader multiplies emission by this; empty = black, so the hurt flash never showed
                 if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
                 if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.25f);
                 if (NormalMap && m.HasProperty("_NormalTexture")) { m.SetTexture("_NormalTexture", NormalMap); if (m.HasProperty("_NormalStrength")) m.SetFloat("_NormalStrength", 1f); }

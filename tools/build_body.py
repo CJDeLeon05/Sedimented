@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 VOXEL_BODY = 0.008
 VOXEL_HAIR = 0.0055
-TRIS_BODY = 36000
+TRIS_BODY = 46000
 TRIS_HAIR = 7000
 
 # ---------------------------------------------------------------- reuse the generator's sprites, profiles, rig and hair field
@@ -43,11 +43,9 @@ def skirt_relief_v2(th, yy, r):
     # the hem is pleated: a small frill (rows 300-332) and the main pleated flounce (332-368), both as sharp
     # triangle-wave pleats around the skirt, each band stitched on under a ridge
     tri = lambda k, ph: 2 * np.abs((((k * th + ph) / (2 * math.pi)) % 1.0) - 0.5) - 0.5     # -0.5..0.5, sharp
-    band1 = smooth((yy - Y(332)) / 0.012) * smooth((Y(302) - yy) / 0.012)
-    band2 = smooth((yy - Y(369)) / 0.008) * smooth((Y(333) - yy) / 0.012)
-    overhang = 0.030 * band1 + 0.055 * band2                                     # each band stands off the skirt like a stitched-on flounce
-    pleats = 0.040 * band1 * tri(22, 1.2) * (1 + 0.25 * np.sin(3 * th + 0.5)) + 0.075 * band2 * tri(28, 0.3) * (1 + 0.3 * np.sin(3 * th))
-    ridge = 0.012 * np.exp(-((yy - Y(332)) / 0.010) ** 2) + 0.008 * np.exp(-((yy - Y(301)) / 0.010) ** 2) + overhang
+    # the frills are separate thin sheets (see frill_field); the solid skirt only carries their stitch ridges
+    pleats = 0
+    ridge = 0.010 * np.exp(-((yy - Y(332)) / 0.010) ** 2) + 0.008 * np.exp(-((yy - Y(301)) / 0.010) ** 2)
     under_drape = smooth((yy - Y(252)) / 0.03)                                   # the drape covers the skirt above its hem
     return (base + lumps) * (1 - 0.85 * under_drape) + pleats + ridge + creases
 
@@ -64,6 +62,24 @@ def lathe_sdf(profile, X, Y_, Z, relief=None):
     d = np.maximum(d, ys[0] - Y_); d = np.maximum(d, Y_ - ys[-1])
     return d.astype(np.float32)
 
+def frill_field(X, Y_, Z, y_top, y_bot, k, phase, amp, flare, thickness=0.014, wobble=0.0):
+    """A frill: a thin sheet of cloth stitched to the skirt along y_top, hanging to a zigzag hem at y_bot.
+    Its radius is the skirt's at the stitch line, flaring outward as it hangs, with k box pleats whose
+    amplitude grows from nothing at the stitch to `amp` at the hem; there is air under it."""
+    prof = sorted(skirt_profile); ys = [r[0] for r in prof]
+    a = float(np.interp(y_top, ys, [r[1] for r in prof])); zf = float(np.interp(y_top, ys, [r[2] for r in prof])); zb = float(np.interp(y_top, ys, [r[3] for r in prof]))
+    th = np.arctan2(X, -Z); sn, cs = np.sin(th), np.cos(th)
+    b = np.where(-cs > 0, zf, zb)
+    R0 = 1.0 / np.sqrt((sn / max(a, 1e-3)) ** 2 + (cs / np.maximum(b, 1e-3)) ** 2) + 0.004      # just outside the skirt at the stitch
+    t = np.clip((y_top - Y_) / max(1e-6, (y_top - y_bot)), 0, 1)                                  # 0 at the stitch, 1 at the hem
+    tri = 2 * np.abs((((k * th + phase) / (2 * np.pi)) % 1.0) - 0.5) - 0.5                       # -0.5..0.5 sharp pleats
+    R = R0 + flare * t + amp * t * tri * (1 + wobble * np.sin(3 * th + 1))
+    rho = np.sqrt(X * X + Z * Z)
+    sheet = np.abs(rho - R) - thickness / 2
+    hem = y_bot + 0.018 * (0.5 - tri)                                                            # the troughs hang lower: a zigzag edge
+    sheet = np.maximum(sheet, hem - Y_); sheet = np.maximum(sheet, Y_ - y_top)
+    return sheet.astype(np.float32)
+
 def sd_cone_chain(X, Y_, Z, pts, radii):
     d = None
     for (p0, r0), (p1, r1) in zip(zip(pts, radii), zip(pts[1:], radii[1:])):
@@ -77,8 +93,10 @@ def bent_axis(A, B, droop, n=9):
 NECK_A = np.array([0, 2.02, 0.06], np.float32); NECK_B = np.array([0, 2.30, 0.06], np.float32)
 # the hanging cuff: a small sag plus a TILTED rim cut, so the top of the opening stays at the wrist and the
 # bottom hangs on past it (the hand leaves through the top of the opening, as in the sprite)
-SAG = {"R": (0.0, 0.0, 0.0), "L": (-0.02, -0.05, 0.03)}
-CUT_TILT = {"R": 0.0, "L": 0.9}
+# the hanging cuff: the cone's own axis sags away below the wrist and its rim is at the sagged end, so the
+# wrist stays at the TOP of the opening and the cloth below hangs free of the hand
+SAG = {"R": (0.0, 0.0, 0.0), "L": (0.02, -0.22, 0.06)}
+CUT_TILT = {"R": 0.0, "L": 0.0}
 def cut_normal(tag, ax): return unit(ax + np.array([0, CUT_TILT[tag], 0], np.float32))
 ARMS = {"R": (np.array(SH_R, np.float32), np.array(EL_R, np.float32), np.array(WR_R, np.float32), UA_R, LA_R, HA_R),
         "L": (np.array(SH_L, np.float32), np.array(EL_L, np.float32), np.array(WR_L, np.float32), UA_L, LA_L, HA_L)}
@@ -86,8 +104,9 @@ ARMS = {"R": (np.array(SH_R, np.float32), np.array(EL_R, np.float32), np.array(W
 def body_fields(X, Y_, Z):
     f = {}
     f["skirt"] = lathe_sdf(skirt_profile, X, Y_, Z, relief=skirt_relief_v2)
-    th_ = np.arctan2(X, -Z); zig = 2 * np.abs((((28 * th_ + 0.3) / (2 * np.pi)) % 1.0) - 0.5)       # 0 at a pleat's trough
-    f["skirt"] = np.maximum(f["skirt"], (Y(368) + 0.022 * (1 - zig)) - Y_)                        # troughs hang lower: a zigzag hem
+    f["skirt"] = np.maximum(f["skirt"], Y(352) - Y_)                                               # the solid skirt ends under the main frill's top
+    f["frill"] = np.minimum(frill_field(X, Y_, Z, Y(302), Y(331), 22, 1.2, 0.045, 0.02, wobble=0.25),
+                            frill_field(X, Y_, Z, Y(333), Y(369), 28, 0.3, 0.075, 0.03, wobble=0.3))
     f["torso"] = lathe_sdf(torso_profile, X, Y_, Z, relief=torso_relief)
     f["neck"] = sd_capsule(X, Y_, Z, NECK_A, NECK_B, 0.075, 0.075)
     # the drape, sculpted like the sprite: three rolled swags across the back, each sagging at the centre and
@@ -116,15 +135,15 @@ def body_fields(X, Y_, Z):
         pts = [SH + (EL - SH) * t for t, _ in puff]; rad = [r for _, r in puff]
         f["upper_" + tag] = sd_cone_chain(X, Y_, Z, pts, rad)
         end = EL + (WR - EL) * 0.97
-        far = end + (end - EL) * 0.35                                          # the cone runs on past the cut so the tilted rim has cloth to cut
-        axis = bent_axis(EL, far, SAG[tag])
-        ts = np.linspace(0, 1, len(axis)); rad = np.interp(ts * 1.35, [t for t, _ in fore], [r for _, r in fore])
+        axis = bent_axis(EL, end, SAG[tag], n=13)
+        ts = np.linspace(0, 1, len(axis)); rad = np.interp(ts, [t for t, _ in fore], [r for _, r in fore])
         outer = sd_cone_chain(X, Y_, Z, axis, list(rad)); inner = sd_cone_chain(X, Y_, Z, axis[1:], list(rad[1:] - 0.014))
         cone = np.maximum(outer, -inner)
-        ax = (end - EL) / np.linalg.norm(end - EL); nc = cut_normal(tag, ax)
-        along = (X - end[0]) * nc[0] + (Y_ - end[1]) * nc[1] + (Z - end[2]) * nc[2]
+        rim_c = axis[-1]; rim_ax = unit(axis[-1] - axis[-2])                 # open end: the plane through the sagged rim
+        along = (X - rim_c[0]) * rim_ax[0] + (Y_ - rim_c[1]) * rim_ax[1] + (Z - rim_c[2]) * rim_ax[2]
         f["fore_" + tag] = np.maximum(cone, along).astype(np.float32)
     d = smin(f["skirt"], f["torso"], 0.04); d = smin(d, f["neck"], 0.03)
+    d = np.minimum(d, f["frill"])
     for tag in ("R", "L"):
         d = smin(d, f["upper_" + tag], 0.035); d = np.minimum(d, f["fore_" + tag])
     d = np.minimum(d, f["overskirt"]); d = np.minimum(d, f["sash"])
@@ -174,7 +193,7 @@ def arm_weights(P, tag, upper):
 BW = []
 for i in range(len(bv)):
     P = bv[i]; n = names[owner[i]]
-    if n in ("skirt", "overskirt", "sash"): BW.append(w_skirt(P, None, 0, 0))
+    if n in ("skirt", "overskirt", "sash", "frill"): BW.append(w_skirt(P, None, 0, 0))
     elif n == "torso": BW.append(w_torso(P, None, 0, 0))
     elif n == "neck": BW.append(w_neck(P, None, 0, 0))
     else: BW.append(arm_weights(P, n[-1], n.startswith("upper")))
@@ -203,7 +222,7 @@ def rect_uv(name, u, v):
 SKIRT_TOP = Y(179); TORSO_TOP = 2.32; HAIR_LO, HAIR_HI = 1.95, 2.95
 def body_uv(P, n):
     x, y, z = float(P[0]), float(P[1]), float(P[2])
-    if n == "skirt":
+    if n in ("skirt", "frill"):
         th = (math.atan2(x, z) + math.pi) / (2 * math.pi)           # theta = 0 at the back: the island's edges meet behind her
         return rect_uv("skirt", th, np.clip(y / SKIRT_TOP, 0, 1))
     if n == "overskirt":
@@ -255,7 +274,7 @@ def split_seam(verts, faces, normals, uvs, weights, extra):
                     f[k] = cache[key]
     return np.array(verts, np.float32), np.array(faces, np.int64), np.array(normals, np.float32), uvs, weights, extra
 
-rect_of = {"skirt": "skirt", "overskirt": "overskirt", "sash": "sash", "torso": "torso", "neck": "torso",
+rect_of = {"skirt": "skirt", "frill": "skirt", "overskirt": "overskirt", "sash": "sash", "torso": "torso", "neck": "torso",
            "upper_R": "sleeve_R", "fore_R": "sleeve_R", "upper_L": "sleeve_L", "fore_L": "sleeve_L"}
 # each triangle belongs to ONE region (the one owning its centroid); corners on a region boundary are duplicated
 # so no triangle ever spans two islands
@@ -271,7 +290,7 @@ for t in range(len(bf)):
             key_index[key] = len(nv2)
             nv2.append(bv[vi]); nn2.append(bn[vi]); uv2.append(body_uv(bv[vi], region)); own2.append(rect_of[region])
             P = bv[vi]
-            if region in ("skirt", "overskirt", "sash"): bw2.append(w_skirt(P, None, 0, 0))
+            if region in ("skirt", "overskirt", "sash", "frill"): bw2.append(w_skirt(P, None, 0, 0))
             elif region == "torso": bw2.append(w_torso(P, None, 0, 0))
             elif region == "neck": bw2.append(w_neck(P, None, 0, 0))
             else: bw2.append(arm_weights(P, region[-1], region.startswith("upper")))
@@ -297,7 +316,7 @@ def jointed_hand(tag, bone_name, wrist, palm_dir, palm_normal, spread, lengths, 
                            single(bone_name), up_hint=palm_normal, flat=(1.0, 0.5), solid=colour))
     side = unit(np.cross(palm_normal, palm_dir))
     for k, (sx, L) in enumerate(zip(spread, lengths)):
-        finger(tag, k, palm_end - palm_dir * 0.05 + side * sx, palm_dir + side * (sx * 2.2), L + 0.05, bone_name, unit(curl_dir))
+        finger(tag, k, palm_end - palm_dir * 0.05 + side * sx, palm_dir + side * (sx * 2.2), (L + 0.05) * 0.8, bone_name, unit(curl_dir))   # 20% shorter
 jointed_hand("R", HA_R, WR_R, fan_base - np.array(WR_R), fan_n, (-0.055, -0.028, 0.0, 0.028, 0.055), (0.20, 0.25, 0.28, 0.25, 0.20), -fan_n, "bone_sed")
 lap_dir = unit((0.18, -0.72, 0.68))
 jointed_hand("L", HA_L, WR_L, lap_dir, unit((0.1, 0.5, 0.85)),
@@ -307,9 +326,8 @@ for p in parts:
 # cuff lace: a ring just inside the cone's rim, thick enough to overlap it
 lace_parts = []
 for tag, (SH, EL, WR, ua, la, ha) in ARMS.items():
-    end = EL + (WR - EL) * 0.97; ax = unit(end - EL); nc = cut_normal(tag, ax)
-    # the ring is traced on the cone's real rim: the field's zero crossing in the (tilted) cut plane through the wrist end
-    c = np.array(end) - nc * 0.006
+    end = EL + (WR - EL) * 0.97; axis = bent_axis(EL, end, SAG[tag], n=13)
+    nc = unit(axis[-1] - axis[-2]); c = np.array(axis[-1]) - nc * 0.006    # the rim plane of the sagged cone
     u0 = unit(np.cross(nc, (0, 1, 0))); v0 = np.cross(nc, u0)
     angs = np.linspace(0, 2 * math.pi, 72, endpoint=False)
     ring = []
@@ -326,6 +344,8 @@ for tag, (SH, EL, WR, ua, la, ha) in ARMS.items():
     lace_parts.append(polytube(f"CuffLace_{tag}", ring, radii, 8, single(la), "lace_purple", up_hint=nc, closed=True))
 keep = [p for p in parts if p.solid is not None and not p.name.startswith(("Palm_", "Finger_", "Thumb_", "Forearm_", "CuffLace_"))]
 keep += [p for p in parts if p.name.startswith("Forearm_") or p.name == "Face"]
+for p in parts:
+    if p.name in ("SashKnot", "SashTail_R", "SashTail_L"): p.solid = "sash"; keep.append(p)
 
 def part_mesh(plist):
     v = []; n = []; uv = []; tri = []; bw = []; vc = []

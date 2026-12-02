@@ -644,7 +644,7 @@ parts.append(blob("RosetteCore", bow_centre + np.array([0, 0, 0.052]), (0.012, 0
 for sx in (1, -1):
     parts.append(tube(f"Tie_{'R' if sx > 0 else 'L'}", bow_centre + np.array([sx * 0.03, -0.10, -0.004]), bow_centre + np.array([sx * 0.11, -0.40, -0.09]),
                       [(0, 0.045), (0.5, 0.050), (0.85, 0.042), (1, 0.004)], 10, 8, single(CHEST), up_hint=(0, 0, 1), flat=(1.0, 0.18), solid="mauve"))
-parts.append(blob("RosetteTop", np.array([0, Y(118), 0.08 + 0.18 + 0.025]), (0.028, 0.028, 0.014), (1, 0, 0), (0, 0, 1), 12, 6, single(NECK), "gold"))
+parts.append(blob("RosetteTop", np.array([0, Y(118) + 0.035, 0.07 + 0.098]), (0.026, 0.026, 0.013), (1, 0, 0), (0, 0, 1), 12, 6, single(NECK), "gold"))
 # the small white plate at the waist
 parts.append(tube("Buckle", (0, Y(165), 0.08 + 0.18), (0, Y(165), 0.08 + 0.21), [(0, 0.03), (1, 0.03)], 4, 2, single(SPINE), solid="plate", phase=math.pi / 4))
 
@@ -774,7 +774,7 @@ for tag, el, wr, la, ha in (("R", EL_R, WR_R, LA_R, HA_R), ("L", EL_L, WR_L, LA_
     _lin = bent_tube(f"SleeveLining_{tag}", el + (wr - el) * 0.06, end, DROOP[tag], fore_in, 24, 14, tube_weights(la, ha, 0.9), variant="limb", pinch=PINCH[tag])
     _lin.bake_nrm = _lin.nrm.copy(); _lin.nrm = -_lin.nrm; _lin.tint = 0.5; parts.append(_lin)      # the sleeve's reverse side, in shadow
     # the bony forearm inside the sleeve, running from the elbow out to the wrist
-    _arm = tube(f"Forearm_{tag}", el - (wr - el) * 0.06, wr + (wr - el) * 0.06, [(0, 0.0), (0.04, 0.034), (0.2, 0.040), (0.8, 0.034), (1, 0.030)], 12, 10,
+    _arm = tube(f"Forearm_{tag}", el - (wr - el) * 0.06, wr + (wr - el) * 0.02, [(0, 0.0), (0.04, 0.034), (0.2, 0.040), (0.8, 0.034), (1, 0.030)], 12, 10,
                 tube_weights(la, ha, 0.85), solid="bone")
     _arm.tube_t = np.linspace(0.0, 0.35, _arm.nr + 1); parts.append(_arm)
 for tag, el, wr, bn in (("R", EL_R, WR_R, LA_R), ("L", EL_L, WR_L, LA_L)):

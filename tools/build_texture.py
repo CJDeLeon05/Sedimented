@@ -68,7 +68,7 @@ WHITE   = zc("skirt_mid", "lit")
 LILAC   = zc("skirt_lower", "lit")
 VIOLET  = zc("skirt_lower", "deep")
 PINK    = zc("skirt_lower", "stain")
-NAVY    = zc("sleeve_R", "deep")
+NAVY    = zc("sleeve_R", "stain") * np.array([1.0, 1.1, 1.45], np.float32)   # the sampled navy, with its blue kept under the game's warm light
 MAGENTA = zc("sleeve_L", "stain")
 HEM     = zc("ruffles", "lit")
 HEM_LT  = zc("ruffles", "lit") * 1.12
@@ -183,7 +183,7 @@ stroke *= (yy > Y(332)).astype(np.float32)
 for yedge in (Y(332), Y(301)):
     stroke = np.maximum(stroke, np.clip(1 - np.abs(yy - yedge) / 0.010, 0, 1))
 tri = lambda k, ph: 2 * np.abs((((k * th_gen + ph) / (2 * math.pi)) % 1.0) - 0.5)        # 0 at the trough, 1 at the crest
-band1 = ((yy < Y(302)) & (yy > Y(332))).astype(np.float32); band2 = ((yy < Y(333)) & (yy > Y(368))).astype(np.float32)
+band1 = ((yy < Y(302)) & (yy > Y(331))).astype(np.float32); band2 = ((yy < Y(333)) & (yy > Y(369))).astype(np.float32)
 pleat_shadow = band1 * np.clip(1 - tri(22, 1.2) / 0.18, 0, 1) + band2 * np.clip(1 - tri(28, 0.3) / 0.18, 0, 1)
 facet = band2 * (((28 * th_gen + 0.3) / (2 * math.pi)) % 1.0 < 0.5) * 0.35 + band1 * (((22 * th_gen + 1.2) / (2 * math.pi)) % 1.0 < 0.5) * 0.3
 stroke = np.maximum(stroke, np.maximum(pleat_shadow * 0.85, facet))
@@ -332,6 +332,7 @@ x0, y0, w, h = rects["ribbon"]
 U = (np.arange(w) + 0.5) / w; Vv = (np.arange(h) + 0.5) / h; U, Vv = np.meshgrid(U, Vv)
 base = np.array([0.76, 0.70, 0.63], np.float32); edge = smooth((np.abs(U - 0.5) - 0.36) / 0.08); seam = np.exp(-((U - 0.5) / 0.045) ** 2) * 0.55
 atlas[y0:y0 + h, x0:x0 + w] = base * (1 - np.maximum(edge, seam))[..., None] + dark * np.maximum(edge, seam)[..., None]
+SOLIDS["sash"] = (tuple(zc("waist_band", "deep")), tuple(zc("waist_band", "deep") * 1.15))   # the tie, in the band's sampled colour
 for key, (c0, c1) in SOLIDS.items():
     x0, y0, w, h = rects["solid:" + key]
     grad = np.linspace(0, 1, w)[None, :, None]; atlas[y0:y0 + h, x0:x0 + w] = np.array(c0) * (1 - grad) + np.array(c1) * grad
