@@ -12,6 +12,11 @@ namespace Sedimented
         public static AudioClip Shh;        // the warning: lights are about to go out
         public static AudioClip Detected;   // someone moved
         public static AudioClip Clap;       // her clap as the lights come back: green light
+        // optional: she is voiceless in Limbus, so these stay silent unless a clip is dropped into sounds/
+        public static AudioClip Stun;       // stun.ogg
+        public static AudioClip Hurt;       // hurt.ogg
+        public static AudioClip Death;      // death.ogg
+        public static AudioClip Teleport;   // teleport.ogg
         public static bool Done;
 
         public static IEnumerator LoadAll(string folder)
@@ -20,13 +25,17 @@ namespace Sedimented
             yield return Load(Path.Combine(folder, "sounds", "detected.ogg"), c => Detected = c);
             yield return Load(Path.Combine(folder, "sounds", "clap.ogg"), c => Clap = c);
             yield return Load(Path.Combine(folder, "sounds", "follow_nobody.ogg"), c => Music = c, compressed: true);
+            yield return Load(Path.Combine(folder, "sounds", "stun.ogg"), c => Stun = c, optional: true);
+            yield return Load(Path.Combine(folder, "sounds", "hurt.ogg"), c => Hurt = c, optional: true);
+            yield return Load(Path.Combine(folder, "sounds", "death.ogg"), c => Death = c, optional: true);
+            yield return Load(Path.Combine(folder, "sounds", "teleport.ogg"), c => Teleport = c, optional: true);
             Done = true;
             Plugin.Log.LogInfo("sounds loaded: music " + (Music != null ? Music.length.ToString("0") + " s" : "MISSING") + ", shh " + (Shh != null) + ", detected " + (Detected != null));
         }
 
-        private static IEnumerator Load(string path, System.Action<AudioClip> set, bool compressed = false)
+        private static IEnumerator Load(string path, System.Action<AudioClip> set, bool compressed = false, bool optional = false)
         {
-            if (!File.Exists(path)) { Plugin.Log.LogError("sound missing: " + path); yield break; }
+            if (!File.Exists(path)) { if (!optional) Plugin.Log.LogError("sound missing: " + path); yield break; }
             string url = "file:///" + path.Replace("\\", "/");
             using (UnityWebRequest req = UnityWebRequestMultimedia.GetAudioClip(url, AudioType.OGGVORBIS))
             {

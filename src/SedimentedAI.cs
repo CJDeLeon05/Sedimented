@@ -15,7 +15,7 @@ namespace Sedimented
     /// </summary>
     public class SedimentedAI : MonoBehaviour
     {
-        public enum State { Spawn, Roam, Chase, Attack, Shh, Blackout, Resume, Stun, Despawn, Dead }
+        public enum State { Spawn, Roam, Chase, Attack, Shh, Blackout, Resume, Stun, Despawn, Dead, Investigate }
 
         public Transform model;
         public AudioSource music;
@@ -44,6 +44,13 @@ namespace Sedimented
         private Quaternion facing = Quaternion.identity;
         private Transform headBone;
         private float attackClock;
+        private Vector3 noiseAt;
+        private float hurtFlash;
+        private float syncTimer;
+        private float quietFor;               // seconds since anyone was in range (for the teleport)
+        private float teleportCooldown;
+        private Material[] skinMats;
+        private bool hurtFlashWas;
         private PlayerAvatar caughtPlayer;      // whoever she detected, while the lock lasts
         private float caughtLockLeft;
         private bool facingSet;
@@ -59,6 +66,8 @@ namespace Sedimented
             if (health) { health.onDeath.AddListener(OnDeath); health.onHurt.AddListener(OnHurt); }
             var vision = GetComponent<EnemyVision>();
             if (vision) vision.onVisionTriggered.AddListener(() => OnSeen(vision.onVisionTriggeredPlayer));
+            var inv = GetComponent<EnemyStateInvestigate>();
+            if (inv) inv.onInvestigateTriggered.AddListener(() => OnNoise(inv.onInvestigateTriggeredPosition));
             if (model) foreach (Transform t in model.GetComponentsInChildren<Transform>(true)) if (t.name == "Head") headBone = t;
             if (headBone) enemy.KillLookAtTransform = headBone;
         }
@@ -74,12 +83,23 @@ namespace Sedimented
         private void OnDisable() { if (music) music.Stop(); if (state == State.Blackout) Blackout.End(); }
 
         private void OnSpawn() { Set(State.Roam); }
-        private void OnHurt() { if (state == State.Roam && SemiFunc.IsMasterClientOrSingleplayer()) { target = Nearest(Plugin.Range.Value * 2f); if (target) Set(State.Chase); } }
+        private void OnHurt()
+        {
+            hurtFlash = 1f;                                                            // every client: the emission flash
+            if (voice && Sounds.Hurt) voice.PlayOneShot(Sounds.Hurt, Plugin.VoiceVolume.Value);
+            if ((state == State.Roam || state == State.Investigate) && SemiFunc.IsMasterClientOrSingleplayer()) { target = Nearest(Plugin.Range.Value * 2f); if (target) Set(State.Chase); }
+        }
+        private void OnNoise(Vector3 at)
+        {
+            if (!SemiFunc.IsMasterClientOrSingleplayer() || state != State.Roam) return;
+            noiseAt = at; Set(State.Investigate);
+        }
         private void OnDeath()
         {
             if (state == State.Blackout) BlackoutEnd();
             Set(State.Dead);
             if (music) music.Stop();
+            if (voice && Sounds.Death) voice.PlayOneShot(Sounds.Death, Plugin.VoiceVolume.Value);
         }
         private void OnSeen(PlayerAvatar p)
         {
@@ -112,6 +132,15 @@ namespace Sedimented
 
             float range = Plugin.Range.Value;
             PlayerAvatar nearest = Nearest(range);
+            // late joiners and dropped packets: restate her state every couple of seconds
+            if (SemiFunc.IsMultiplayer() && (syncTimer -= Time.deltaTime) <= 0f) { syncTimer = 2f; photonView.RPC("Sedimented_StateRPC", RpcTarget.Others, (int)state); }
+            // the Limbus habit: when nobody has been near her for a while she simply appears near someone, out of their sight
+            quietFor = nearest ? 0f : quietFor + Time.deltaTime;
+            teleportCooldown -= Time.deltaTime;
+            if (Plugin.TeleportToPlayers.Value && state == State.Roam && quietFor > Plugin.TeleportAfter.Value && teleportCooldown <= 0f && TryTeleportNearSomeone())
+            {
+                teleportCooldown = 30f; quietFor = 0f; inRangeFor = 0f; impulse = true;
+            }
             // caught on a step or a prop: snap the body back onto the agent
             if ((state == State.Roam || state == State.Chase) && enemy.Rigidbody.notMovingTimer > 2.5f && enemy.NavMeshAgent.AgentVelocity.magnitude > 0.2f)
             {
@@ -214,8 +243,18 @@ namespace Sedimented
                     break;
 
                 case State.Stun:
+                    if (Impulse() && voice && Sounds.Stun) voice.PlayOneShot(Sounds.Stun, Plugin.VoiceVolume.Value);
                     enemy.NavMeshAgent.Stop(0.3f);
                     if (!enemy.IsStunned()) Set(target ? State.Chase : State.Roam);
+                    break;
+
+                case State.Investigate:
+                    // a noise: walk to it, look around for a moment, carry on
+                    if (Impulse()) { stateTimer = 12f; if (NavMesh.SamplePosition(noiseAt, out NavMeshHit nh, 3f, -1)) destination = nh.position; else { Set(State.Roam); break; } }
+                    enemy.NavMeshAgent.OverrideAgent(Plugin.ChaseSpeed.Value, enemy.NavMeshAgent.DefaultAcceleration, 0.2f);
+                    enemy.NavMeshAgent.SetDestination(destination);
+                    if (Vector3.Distance(transform.position, destination) < 1.6f) { enemy.NavMeshAgent.Stop(0.3f); stateTimer = Mathf.Min(stateTimer, 3f); }
+                    if ((stateTimer -= Time.deltaTime) <= 0f) Set(State.Roam);
                     break;
 
                 case State.Despawn:
@@ -308,6 +347,16 @@ namespace Sedimented
             float speed = (p - lastPos).magnitude / Mathf.Max(Time.deltaTime, 1e-4f);
             lastPos = p;
             idle.frozen = state == State.Shh || state == State.Blackout || state == State.Dead;
+            idle.stunned = state == State.Stun || (enemy && enemy.IsStunned());
+            // hurt: a quick emission flash on every client (her shader has no colour overlay)
+            if (skinMats == null && model) { var r = model.GetComponentInChildren<SkinnedMeshRenderer>(); if (r) skinMats = r.materials; }
+            if (skinMats != null && (hurtFlash > 0f || hurtFlashWas))
+            {
+                hurtFlash = Mathf.Max(0f, hurtFlash - Time.deltaTime * 4f);
+                Color c = new Color(0.9f, 0.1f, 0.1f) * (hurtFlash * 0.9f);
+                foreach (Material m in skinMats) if (m && m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", c);
+                hurtFlashWas = hurtFlash > 0f;
+            }
             attackClock = state == State.Attack ? attackClock + Time.deltaTime : 0f;
             idle.attackTime = state == State.Attack ? attackClock : -1f;
             idle.walk = Mathf.Clamp01(speed / 2.5f);
@@ -327,6 +376,33 @@ namespace Sedimented
                 if (d < bestD) { bestD = d; best = p; }
             }
             return best;
+        }
+
+        /// <summary>Picks a level point 10-16 m from a living player that the player cannot see, and moves her there.</summary>
+        private bool TryTeleportNearSomeone()
+        {
+            List<PlayerAvatar> players = new List<PlayerAvatar>();
+            foreach (PlayerAvatar p in SemiFunc.PlayerGetList()) if (Alive(p)) players.Add(p);
+            if (players.Count == 0) return false;
+            PlayerAvatar who = players[Random.Range(0, players.Count)];
+            for (int attempt = 0; attempt < 12; attempt++)
+            {
+                LevelPoint lp = SemiFunc.LevelPointGet(who.transform.position, 10f, 16f);
+                if (!lp) break;
+                Vector3 at = lp.transform.position;
+                if (!NavMesh.SamplePosition(at, out NavMeshHit hit, 2f, -1)) continue;
+                at = hit.position;
+                // must be hidden from everyone
+                bool seen = false;
+                foreach (PlayerAvatar p in players)
+                    if (!Physics.Linecast(at + Vector3.up * 2.3f, p.transform.position + Vector3.up * 1.2f, enemy.VisionMask, QueryTriggerInteraction.Ignore)) { seen = true; break; }
+                if (seen) continue;
+                enemy.EnemyTeleported(at);
+                if (voice && Sounds.Teleport) voice.PlayOneShot(Sounds.Teleport, Plugin.VoiceVolume.Value);
+                Plugin.Log.LogInfo("teleported near " + who.name);
+                return true;
+            }
+            return false;
         }
 
         private bool AnyoneSeesHer(float range)

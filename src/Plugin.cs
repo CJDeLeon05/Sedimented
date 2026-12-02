@@ -35,6 +35,8 @@ namespace Sedimented
         internal static ConfigEntry<float> ChaseSpeed;
         internal static ConfigEntry<int> TouchDamage;
         // the game
+        internal static ConfigEntry<bool> TeleportToPlayers;
+        internal static ConfigEntry<float> TeleportAfter;
         internal static ConfigEntry<float> Range;
         internal static ConfigEntry<float> ShhMin;
         internal static ConfigEntry<float> ShhMax;
@@ -66,6 +68,8 @@ namespace Sedimented
             WalkSpeed = Config.Bind("Movement", "RoamSpeed", 1.4f, "Roaming speed.");
             ChaseSpeed = Config.Bind("Movement", "HuntSpeed2", 1.4f, "Hunting speed. Slow on purpose: you can walk away from her, which is what makes the stop-still rounds the real threat.");
             TouchDamage = Config.Bind("Movement", "TouchDamage", 35, "Damage when she reaches you during green light (0 = she only kills during blackouts).");
+            TeleportToPlayers = Config.Bind("Movement", "TeleportToPlayers", true, "Like Limbus: when nobody has been near her for a while she appears near a player, out of their sight.");
+            TeleportAfter = Config.Bind("Movement", "TeleportAfterSeconds", 45f, "How long she must be alone before she teleports.");
             Range = Config.Bind("Game", "Range", 15f, "Metres. If you can hear her music you are in range (about one and a half rooms).");
             ShhGrace = Config.Bind("Game", "GraceSeconds", 4f, "Someone must have been in range this long before she can start a round.");
             ShhMin = Config.Bind("Game", "ShhGapMin", 4f, "Shortest time between the end of one round and the next shh (seconds).");
@@ -173,6 +177,8 @@ namespace Sedimented
         public bool frozen;      // red light: she holds perfectly still
         public float walk;       // 0..1, how fast she is walking (drives the skirt sway)
         public float attackTime = -1f;   // seconds into the fan swipe, or negative when not attacking
+        public bool stunned;             // slumped: chest and head down, arms hanging, fan lowered
+        private float slump;
         public const float SwipeLength = 1.3f;
 
         // ---- the fan swipe: keyframes in model space (x = pitch, y = yaw, z = roll), per bone
@@ -234,6 +240,22 @@ namespace Sedimented
             // the swipe crossfades over the idle motion: in over 0.12 s, out over the last 0.3 s
             float at = attackTime; float w = 0f;
             if (at >= 0f && at <= SwipeLength) w = Smooth(at / 0.12f) * Smooth((SwipeLength - at) / 0.3f);
+            // stun: slump in over 0.4 s, straighten up over 1 s
+            slump = Mathf.MoveTowards(slump, stunned ? 1f : 0f, Time.deltaTime * (stunned ? 2.5f : 1f));
+            if (slump > 0.001f)
+            {
+                float s = Smooth(slump);
+                Blend(hips, Vector3.zero, new Vector3(6f, 0f, 8f), s);
+                Blend(spine, Vector3.zero, new Vector3(28f, 0f, -6f), s);
+                Blend(chest, Vector3.zero, new Vector3(30f, 0f, 0f), s);
+                Blend(head, Vector3.zero, new Vector3(40f, -15f, 10f), s);
+                Blend(upperR, Vector3.zero, new Vector3(-20f, 0f, -70f), s);     // the fan arm drops to her side
+                Blend(lowerR, Vector3.zero, new Vector3(140f, 0f, 0f), s);
+                Blend(handR, Vector3.zero, new Vector3(30f, 0f, 0f), s);
+                Blend(upperL, Vector3.zero, new Vector3(0f, 0f, 10f), s);
+                Rot(skirt1, 0f, 0f, 0f); Rot(skirt2, 0f, 0f, 0f); Rot(skirt3, 0f, 0f, 0f);
+                if (slump > 0.98f) return;
+            }
             Blend(hips, new Vector3(0f, 0f, sway * 2.5f), Sample(at, k => k.hips), w);
             Rot(skirt1, 0f, 0f, -sway * 1.5f);
             Rot(skirt2, 0f, 0f, -Mathf.Sin(t * 1.1f - 0.5f) * 1.5f);
