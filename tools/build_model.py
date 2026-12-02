@@ -621,7 +621,7 @@ parts.append(tube("Neck", (0, 1.95, 0.06), (0, 2.30, 0.06), [(0, 0.075), (1, 0.0
                   chain_weights([(CHEST, 1.9), (NECK, 2.05), (HEAD, 2.25)]), solid="skin"))
 # high flared collar
 # high flared collar: a full cone from the shoulders up to just under the jaw, leaving only a sliver of neck
-_cy0, _cy1 = Y(122), Y(122) + 0.13          # base on the bodice, rim ~4 cm under the chin: the neck shows inside it
+_cy0, _cy1 = Y(119.5), Y(119.5) + 0.115     # base just above the ring, rim ~4 cm under the chin: the neck shows inside it
 _cw = chain_weights([(CHEST, 1.95), (NECK, 2.10), (HEAD, 2.22)])
 def _collar_prof(k): return [(_cy0 + t * (_cy1 - _cy0), r * k, r * k, r * k, 0.09) for t, r in ((0, 0.115), (0.25, 0.135), (0.7, 0.175), (1, 0.21))]
 def _pleat(th, yy, r):
@@ -663,11 +663,11 @@ for sx in (1, -1):
 def _torso_front(yy):
     prof = sorted(torso_profile); ys = [q[0] for q in prof]
     return float(np.interp(yy, ys, [q[4] for q in prof])) + float(np.interp(yy, ys, [q[2] for q in prof]))
-_ring_c = np.array([0.0, Y(121), _torso_front(Y(121)) + 0.014])
+_ring_c = np.array([0.0, Y(122.5), _torso_front(Y(122.5)) + 0.02])     # below the collar's base, clear of the cone
 parts.append(blob("CollarRing", _ring_c, (0.030, 0.030, 0.013), (1, 0, 0), (0, 0, 1), 14, 6, single(NECK), "gold"))
 parts.append(blob("CollarRingHole", _ring_c + np.array([0.0, 0.0, 0.012]), (0.012, 0.012, 0.005), (1, 0, 0), (0, 0, 1), 10, 4, single(NECK), "collar"))
 for sx in (1, -1):
-    ys_ = [Y(123), Y(127), Y(132)]
+    ys_ = [Y(124.5), Y(128), Y(133)]
     path = [np.array([sx * (0.012 + 0.028 * k / 2), y_, _torso_front(y_) + 0.012]) for k, y_ in enumerate(ys_)]
     parts.append(polytube(f"CollarTie_{'R' if sx > 0 else 'L'}", path, [0.016, 0.015, 0.003], 8, single(NECK), "collar", up_hint=(0, 0, 1), flat=(1.0, 0.3)))
 # the small white plate at the waist
@@ -1008,13 +1008,17 @@ def add_fan():
         a = math.radians(ang_deg); r_ = leaf_r(ang_deg) * frac
         return pivot + up * (r_ * math.cos(a)) + right * (-(r_ * math.sin(a))) + n * off
     rib_pts_all = []
-    for ang in np.linspace(-HALF + 1, HALF - 1, 11):
-        pts_ = [on_leaf(ang, f, THICK + 0.004) for f in np.linspace(0.02, 0.97, 6)]
-        parts_fan.append(polytube(f"FanRib{len(rib_pts_all)}", pts_, [0.003, 0.0045, 0.0045, 0.004, 0.0035, 0.0025], 6, lambda P, part, i, j: [(FAN, 1.0)], "fanbone", up_hint=n))
+    RIB_ANGS = np.linspace(-HALF + 1, HALF - 1, 7)
+    for ang in RIB_ANGS:
+        for side, off_ in (("F", THICK + 0.005), ("B", -THICK - 0.005)):
+            pts_ = [on_leaf(ang, f, off_) for f in np.linspace(0.02, 0.97, 4)]                 # dead straight
+            parts_fan.append(polytube(f"FanRib{side}{len(rib_pts_all)}", pts_, [0.0045, 0.0065, 0.0065, 0.0045], 6,
+                                      lambda P, part, i, j: [(FAN, 1.0)], "fanbone", up_hint=n, flat=(1.0, 0.45)))   # wide and flat
         rib_pts_all.append(pts_)
-    for frac in (0.42, 0.66, 0.88):
-        pts_ = [on_leaf(ang, frac * (1 + 0.02 * math.sin(math.radians(ang) * 14)), THICK + 0.003) for ang in np.linspace(-HALF, HALF, 25)]
-        parts_fan.append(polytube(f"FanWeb{int(frac * 100)}", pts_, 0.0025, 5, lambda P, part, i, j: [(FAN, 1.0)], "fanbone", up_hint=n))
+    for frac in (0.55, 0.82):
+        for side, off_ in (("F", THICK + 0.004), ("B", -THICK - 0.004)):
+            pts_ = [on_leaf(ang, frac, off_) for ang in RIB_ANGS]                                 # straight bars, rib to rib
+            parts_fan.append(polytube(f"FanWeb{side}{int(frac * 100)}", pts_, 0.0035, 5, lambda P, part, i, j: [(FAN, 1.0)], "fanbone", up_hint=n, flat=(1.0, 0.5)))
     # cloth puffs along the arc: spheres blended into one surface (smooth-min distance field + marching cubes)
     spheres = []
     for a_ in np.linspace(-HALF, HALF, 11):

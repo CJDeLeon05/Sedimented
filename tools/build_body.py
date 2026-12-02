@@ -254,7 +254,9 @@ def body_uv(P, n):
     if n == "sash":
         th = (math.atan2(x, z) + math.pi) / (2 * math.pi)
         return rect_uv("sash", th, np.clip((y - Y(208)) / (Y(170) - Y(208)), 0, 1))
-    if n in ("torso", "neck"):
+    if n == "neck":
+        return rect_uv("solid:skin", float(np.clip((y - 1.95) / 0.35, 0.05, 0.95)), 0.5)      # cream, a shade lighter toward the jaw
+    if n == "torso":
         th = (math.atan2(x, (z - 0.08)) + math.pi) / (2 * math.pi)
         return rect_uv("torso", th, np.clip((y - Y(190)) / (TORSO_TOP - Y(190)), 0, 1))
     SH, EL, WR, *_ = ARMS[n[-1]]
@@ -297,7 +299,7 @@ def split_seam(verts, faces, normals, uvs, weights, extra):
                     f[k] = cache[key]
     return np.array(verts, np.float32), np.array(faces, np.int64), np.array(normals, np.float32), uvs, weights, extra
 
-rect_of = {"skirt": "skirt", "frill": "skirt", "overskirt": "overskirt", "sash": "sash", "torso": "torso", "neck": "torso",
+rect_of = {"skirt": "skirt", "frill": "skirt", "overskirt": "overskirt", "sash": "sash", "torso": "torso", "neck": "solid:skin",
            "upper_R": "sleeve_R", "fore_R": "sleeve_R", "upper_L": "sleeve_L", "fore_L": "sleeve_L"}
 # each triangle belongs to ONE region (the one owning its centroid); corners on a region boundary are duplicated
 # so no triangle ever spans two islands
@@ -381,7 +383,7 @@ for p in parts:
         # the old thumb polytube's path: its ring centres, brought forward to the front of the leaf
         c = p.pos.mean(axis=1) + FAN_NORMAL * 0.03; thumb_pts = (c[0], c[len(c) // 2], c[-1])
 _pd = np.array(fan_base) - np.array(WR_R); _pd = unit(_pd - FAN_NORMAL * np.dot(_pd, FAN_NORMAL))   # along the leaf, not through it
-smooth_hand("R", HA_R, WR_R, _pd, FAN_NORMAL, (-0.055, -0.028, 0.0, 0.028, 0.055), (0.20, 0.25, 0.28, 0.25, 0.20), -FAN_NORMAL, "bone_sed", thumb=thumb_pts, curl_k=0.40)
+smooth_hand("R", HA_R, WR_R, _pd, FAN_NORMAL, (-0.045, -0.015, 0.015, 0.045), (0.21, 0.26, 0.25, 0.20), -FAN_NORMAL, "bone_sed", thumb=thumb_pts, curl_k=0.40)
 lap_dir = unit((0.18, -0.72, 0.68))
 smooth_hand("L", HA_L, WR_L, lap_dir, unit((0.1, 0.5, 0.85)), (-0.05, -0.025, 0.0, 0.025, 0.05), (0.24, 0.30, 0.32, 0.29, 0.23), (0.0, -1.0, 0.15))
 # cuff lace: a ring just inside the cone's rim, thick enough to overlap it
