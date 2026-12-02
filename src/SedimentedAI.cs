@@ -44,6 +44,8 @@ namespace Sedimented
         private Quaternion facing = Quaternion.identity;
         private Transform headBone;
         private float attackClock;
+        private float unreachableFor;        // seconds she has seen her target but had no path to them
+        private bool probing;                // this swipe is a check for someone hiding under something
         private Vector3 noiseAt;
         private float hurtFlash;
         private float syncTimer;
@@ -174,11 +176,22 @@ namespace Sedimented
                     if (!Alive(target)) { target = null; Set(State.Roam); break; }
                     float dist = Vector3.Distance(transform.position, target.transform.position);
                     // regular sight: she tracks you while she can see you, walks to where she last saw you when she can't
-                    if (CanSee(target)) { lastSeen = target.transform.position; lostTimer = 0f; searching = false; }
+                    if (CanSee(target))
+                    {
+                        lastSeen = target.transform.position; lostTimer = 0f; searching = false;
+                        // in sight but nowhere she can walk to (on a shelf, across a gap): she loses interest like the others
+                        unreachableFor = enemy.NavMeshAgent.CanReach(target.transform.position, 2.5f) ? 0f : unreachableFor + Time.deltaTime;
+                        if (unreachableFor > 6f) { unreachableFor = 0f; target = null; Set(State.Roam); break; }
+                    }
                     else
                     {
                         lostTimer += Time.deltaTime;
                         bool there = Vector3.Distance(transform.position, lastSeen) < 1.5f;
+                        // someone tucked under furniture right here: swipe at the spot to check, like the base enemies do
+                        if (there && (target.isCrouching || target.isCrawling) && dist < AttackRange + 0.4f && hitCooldown <= 0f)
+                        {
+                            probing = true; Set(State.Attack); break;
+                        }
                         if (there && !searching) { searching = true; stateTimer = 4f; }
                         if (searching && (stateTimer -= Time.deltaTime) <= 0f) { target = null; Set(State.Roam); break; }
                         if (lostTimer > 12f) { target = null; Set(State.Roam); break; }
@@ -206,8 +219,19 @@ namespace Sedimented
                     if (Impulse()) { stateTimer = SedimentedIdle.SwipeLength; hitCooldown = 2.2f; enemy.NavMeshAgent.Stop(SedimentedIdle.SwipeLength); }
                     enemy.NavMeshAgent.Stop(0.3f);
                     // the hit lands at the low point of the arc (0.7 s in), so it reaches a crouching player too
-                    if (stateTimer > 0.6f && (stateTimer -= Time.deltaTime) <= 0.6f && Alive(target) && Vector3.Distance(transform.position, target.transform.position) < AttackRange + 0.6f)
-                        target.playerHealth.HurtOther(Plugin.TouchDamage.Value, transform.position, false, SemiFunc.EnemyGetIndex(enemy));
+                    if (stateTimer > 0.6f && (stateTimer -= Time.deltaTime) <= 0.6f)
+                    {
+                        PlayerAvatar hit = null;
+                        foreach (PlayerAvatar p in SemiFunc.PlayerGetList())
+                            if (Alive(p) && Vector3.Distance(transform.position, p.transform.position) < AttackRange + 0.6f && (!hit || p == target)) hit = p;
+                        if (hit)
+                        {
+                            hit.playerHealth.HurtOther(Plugin.TouchDamage.Value, transform.position, false, SemiFunc.EnemyGetIndex(enemy));
+                            target = hit; lastSeen = hit.transform.position; searching = false; lostTimer = 0f;   // she felt the hit: she knows you're there
+                        }
+                        else if (probing) target = null;                                                           // nothing under there after all
+                        probing = false;
+                    }
                     else stateTimer -= Time.deltaTime;
                     if (stateTimer <= 0f) Set(Alive(target) ? State.Chase : State.Roam);
                     break;
