@@ -1,0 +1,214 @@
+using System;
+using System.IO;
+using System.Text;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using HarmonyLib;
+using UnityEngine;
+
+namespace Sedimented
+{
+    /// <summary>The Sedimented: a red light / green light enemy for R.E.P.O.</summary>
+    [BepInPlugin(Guid, Name, Version)]
+    [BepInDependency("REPOLib", BepInDependency.DependencyFlags.HardDependency)]
+    public class Plugin : BaseUnityPlugin
+    {
+        public const string Guid = "bigbootyteam.sedimented";
+        public const string Name = "Sedimented";
+        public const string Version = "0.2.0";
+        public const float BodyHeight = 2.4f;     // her physics capsule; the model's feet sit at its bottom
+
+        internal static Plugin Instance;
+        internal static ManualLogSource Log;
+        internal static GameObject ModelPrefab;
+        internal static Texture2D Atlas;
+        internal static Shader GameShader;
+
+        // spawning
+        internal static ConfigEntry<int> Health;
+        internal static ConfigEntry<int> Difficulty;
+        internal static ConfigEntry<float> Rarity;
+        internal static ConfigEntry<bool> AlwaysSpawn;
+        // movement
+        internal static ConfigEntry<float> WalkSpeed;
+        internal static ConfigEntry<float> ChaseSpeed;
+        internal static ConfigEntry<int> TouchDamage;
+        // the game
+        internal static ConfigEntry<float> Range;
+        internal static ConfigEntry<float> ShhMin;
+        internal static ConfigEntry<float> ShhMax;
+        internal static ConfigEntry<float> ShhGrace;
+        internal static ConfigEntry<float> BlackoutMin;
+        internal static ConfigEntry<float> BlackoutMax;
+        internal static ConfigEntry<float> MoveThreshold;
+        internal static ConfigEntry<bool> InstantKill;
+        internal static ConfigEntry<int> CaughtDamage;
+        internal static ConfigEntry<float> DetectedDelay;
+        internal static ConfigEntry<float> SettleSeconds;
+        internal static ConfigEntry<bool> FreezeOthers;
+        internal static ConfigEntry<float> LightRadiusFactor;
+        internal static ConfigEntry<float> ShadeStrength;
+        // audio
+        internal static ConfigEntry<float> MusicVolume;
+        internal static ConfigEntry<float> VoiceVolume;
+        // testing
+        internal static ConfigEntry<KeyboardShortcut> PreviewKey;
+        internal static ConfigEntry<float> SpawnDistance;
+
+        private void Awake()
+        {
+            Instance = this; Log = Logger;
+            Health = Config.Bind("Spawning", "Health", 400, new ConfigDescription("Damage it takes to kill her.", new AcceptableValueRange<int>(50, 5000)));
+            Difficulty = Config.Bind("Spawning", "Tier", 2, new ConfigDescription("Which enemy tier she spawns in (1 weakest, 3 strongest).", new AcceptableValueRange<int>(1, 3)));
+            Rarity = Config.Bind("Spawning", "SpawnRarity", 80f, new ConfigDescription("How likely she is to be picked in her tier (most vanilla enemies use 100).", new AcceptableValueRange<float>(1f, 100f)));
+            AlwaysSpawn = Config.Bind("Spawning", "AlwaysSpawn", false, "Every level has a Sedimented (for testing).");
+            WalkSpeed = Config.Bind("Movement", "RoamSpeed", 1.4f, "Roaming speed.");
+            ChaseSpeed = Config.Bind("Movement", "HuntSpeed2", 1.4f, "Hunting speed. Slow on purpose: you can walk away from her, which is what makes the stop-still rounds the real threat.");
+            TouchDamage = Config.Bind("Movement", "TouchDamage", 35, "Damage when she reaches you during green light (0 = she only kills during blackouts).");
+            Range = Config.Bind("Game", "Range", 15f, "Metres. If you can hear her music you are in range (about one and a half rooms).");
+            ShhGrace = Config.Bind("Game", "GraceSeconds", 4f, "Someone must have been in range this long before she can start a round.");
+            ShhMin = Config.Bind("Game", "ShhGapMin", 4f, "Shortest time between the end of one round and the next shh (seconds).");
+            ShhMax = Config.Bind("Game", "ShhGapMax", 9f, "Longest time between rounds (seconds).");
+            BlackoutMin = Config.Bind("Game", "BlackoutMin", 4f, "Shortest blackout (seconds).");
+            BlackoutMax = Config.Bind("Game", "BlackoutMax", 6.5f, "Longest blackout (seconds).");
+            MoveThreshold = Config.Bind("Game", "MoveThreshold", 0.12f, "How far (metres) you may drift during a blackout before you count as moving. Looking around is always safe.");
+            InstantKill = Config.Bind("Game", "InstantKill", true, "Moving during the blackout kills outright.");
+            CaughtDamage = Config.Bind("Game", "CaughtDamage", 100, "Damage instead, when InstantKill is off.");
+            FreezeOthers = Config.Bind("Game", "FreezeOtherEnemies", true, "The blackout also freezes every other enemy within her range, so standing still is genuinely safe.");
+            SettleSeconds = Config.Bind("Game", "SettleSeconds", 0.4f, "Seconds after the lights go out during which moving is still allowed.");
+            DetectedDelay = Config.Bind("Game", "DetectedDelay", 1.2f, "Seconds between the detected sound and the death, so the sting is heard first.");
+            LightRadiusFactor = Config.Bind("Blackout", "LightRadiusFactor", 1.2f, "Lights within Range x this go out.");
+            ShadeStrength = Config.Bind("Blackout", "ShadeStrength", 0.92f, "How dark the screen gets (0-1).");
+            MusicVolume = Config.Bind("Audio", "MusicVolume", 0.8f, "Her theme while she hunts.");
+            VoiceVolume = Config.Bind("Audio", "VoiceVolume", 1.0f, "The shh / detected / lights sounds.");
+            PreviewKey = Config.Bind("Testing", "PreviewModelKey", new KeyboardShortcut(KeyCode.F4), "Spawns a static copy of her model in front of you (no AI). Shift removes them. Use ModTestKit's F6 to spawn the real enemy.");
+            SpawnDistance = Config.Bind("Testing", "PreviewDistance", 4f, "How far in front of you the preview appears.");
+
+            string dir = Path.GetDirectoryName(Info.Location);
+            string bundlePath = Path.Combine(dir, "sedimented");
+            if (!File.Exists(bundlePath)) { Log.LogError("asset bundle not found: " + bundlePath); return; }
+            AssetBundle bundle = AssetBundle.LoadFromFile(bundlePath);
+            if (bundle == null) { Log.LogError("failed to load asset bundle " + bundlePath); return; }
+            ModelPrefab = bundle.LoadAsset<GameObject>("Assets/Sedimented/Sedimented.prefab");
+            Atlas = bundle.LoadAsset<Texture2D>("Assets/Sedimented/sedimented_atlas.png");
+            if (ModelPrefab == null || Atlas == null) { Log.LogError("prefab or atlas missing from bundle; assets: " + string.Join(", ", bundle.GetAllAssetNames())); return; }
+            StartCoroutine(Sounds.LoadAll(dir));
+            new Harmony(Guid).PatchAll(typeof(Patches));
+            Log.LogInfo("Sedimented " + Version + " loaded; she is registered when the enemy director wakes up.");
+        }
+
+        private void Update()
+        {
+            Blackout.Tick();
+            if (ModelPrefab == null || !PreviewKey.Value.IsDown()) return;
+            if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
+            {
+                foreach (var s in FindObjectsByType<SedimentedIdle>(FindObjectsSortMode.None)) if (!s.GetComponentInParent<Enemy>()) Destroy(s.transform.root.gameObject);
+                return;
+            }
+            PlayerAvatar player = PlayerAvatar.instance;
+            if (player == null) { Log.LogWarning("no player avatar yet; join a level first"); return; }
+            Transform cam = Camera.main != null ? Camera.main.transform : player.transform;
+            Vector3 fwd = cam.forward; fwd.y = 0f; fwd.Normalize();
+            Vector3 pos = player.transform.position + fwd * SpawnDistance.Value;
+            if (Physics.Raycast(pos + Vector3.up * 2f, Vector3.down, out RaycastHit hit, 10f, LayerMask.GetMask("Default"))) pos = hit.point;
+            GameObject go = Instantiate(ModelPrefab, pos, Quaternion.LookRotation(-fwd, Vector3.up));
+            go.name = "The Sedimented (preview)";
+            ApplyGameLook(go);
+            go.AddComponent<SedimentedIdle>();
+        }
+
+        /// <summary>Re-targets the bundled Standard material onto the game's own opaque shader so she is lit like everything else.</summary>
+        internal static void ApplyGameLook(GameObject go)
+        {
+            if (GameShader == null)
+            {
+                foreach (Shader sh in Resources.FindObjectsOfTypeAll<Shader>())
+                {
+                    if (sh.name.IndexOf("Fresnel", StringComparison.OrdinalIgnoreCase) >= 0 && sh.name.IndexOf("Opaque", StringComparison.OrdinalIgnoreCase) >= 0) { GameShader = sh; break; }
+                }
+                if (GameShader == null) { Log.LogWarning("game shader not found; keeping the bundled material"); return; }
+                var sb = new StringBuilder();
+                for (int i = 0; i < GameShader.GetPropertyCount(); i++) sb.Append(GameShader.GetPropertyName(i)).Append(' ');
+                Log.LogInfo("using shader \"" + GameShader.name + "\": " + sb);
+            }
+            foreach (Renderer r in go.GetComponentsInChildren<Renderer>(true))
+            {
+                // The bundled material references Unity's Standard shader, which this URP game does not ship,
+                // so its texture cannot be read back through the material: use the atlas loaded from the bundle.
+                Texture tex = Atlas;
+                Material m = new Material(GameShader) { name = "Sedimented (game)" };
+                foreach (string prop in new[] { "_BaseTexture", "_BaseMap", "_MainTex" })
+                    if (m.HasProperty(prop)) { m.SetTexture(prop, tex); break; }
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
+                if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.black);
+                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.25f);
+                if (m.HasProperty("_NormalStrength")) m.SetFloat("_NormalStrength", 0f);
+                if (m.HasProperty("_TilingX")) m.SetFloat("_TilingX", 1f);
+                if (m.HasProperty("_TilingY")) m.SetFloat("_TilingY", 1f);
+                if (m.HasProperty("_OffsetX")) m.SetFloat("_OffsetX", 0f);
+                if (m.HasProperty("_OffsetY")) m.SetFloat("_OffsetY", 0f);
+                r.sharedMaterial = m;
+                Log.LogInfo("material set: texture " + (tex != null ? tex.name + " " + tex.width + "x" + tex.height : "NULL") + ", fresnel colour " + (m.HasProperty("_FresnelColor") ? m.GetColor("_FresnelColor").ToString() : "n/a"));
+            }
+        }
+    }
+
+    /// <summary>Tiny procedural idle so the rig visibly works: hip sway, skirt follow-through, head bob, fan waving.</summary>
+    public class SedimentedIdle : MonoBehaviour
+    {
+        private Transform hips, spine, chest, head, bun, skirt1, skirt2, skirt3, upperR, lowerR, handR, fan, upperL, lowerL, rib1, rib2;
+        private float t;
+        public bool frozen;      // red light: she holds perfectly still
+        public float walk;       // 0..1, how fast she is walking (drives the skirt sway)
+        public bool attacking;   // placeholder sweep with the fan arm until a real animation exists
+        private float swing;
+
+        private void Start()
+        {
+            hips = Find("Hips"); spine = Find("Spine"); chest = Find("Chest"); head = Find("Head"); bun = Find("HairBun");
+            skirt1 = Find("Skirt_1"); skirt2 = Find("Skirt_2"); skirt3 = Find("Skirt_3");
+            upperR = Find("UpperArm_R"); lowerR = Find("LowerArm_R"); handR = Find("Hand_R"); fan = Find("Fan");
+            upperL = Find("UpperArm_L"); lowerL = Find("LowerArm_L"); rib1 = Find("Streamer_1"); rib2 = Find("Streamer_2");
+            t = UnityEngine.Random.Range(0f, 10f);
+        }
+
+        private Transform Find(string n)
+        {
+            foreach (Transform c in GetComponentsInChildren<Transform>(true)) if (c.name == n) return c;
+            Plugin.Log.LogWarning("bone not found: " + n); return null;
+        }
+
+        private static void Rot(Transform b, float x, float y, float z) { if (b != null) b.localRotation = Quaternion.Euler(x, y, z); }
+
+        private void Update()
+        {
+            if (frozen) return;
+            t += Time.deltaTime * (1f + walk * 1.5f);
+            float sway = Mathf.Sin(t * 1.1f) * (1f + walk * 1.2f);   // slow side-to-side, bigger while walking
+            float breathe = Mathf.Sin(t * 1.7f);
+            Rot(hips, 0f, 0f, sway * 2.5f);
+            Rot(skirt1, 0f, 0f, -sway * 1.5f);
+            Rot(skirt2, 0f, 0f, -Mathf.Sin(t * 1.1f - 0.5f) * 1.5f);
+            Rot(skirt3, 0f, 0f, -Mathf.Sin(t * 1.1f - 1.0f) * 1.0f);
+            Rot(spine, breathe * 1.0f, 0f, -sway * 1.0f);
+            Rot(chest, breathe * 1.5f, 0f, 0f);
+            Rot(head, Mathf.Sin(t * 0.7f) * 3f, Mathf.Sin(t * 0.45f) * 10f, -sway * 2f);
+            Rot(bun, 0f, 0f, Mathf.Sin(t * 1.1f - 0.6f) * 3f);
+            // fan: small wrist flicks plus a slow arm drift
+            float flick = Mathf.Sin(t * 4.5f) * 6f;
+            swing = Mathf.MoveTowards(swing, attacking ? 1f : 0f, Time.deltaTime * (attacking ? 2.2f : 3f));
+            float arc = Mathf.Sin(swing * Mathf.PI) * 70f;                       // out to the side and back across
+            Rot(upperR, Mathf.Sin(t * 0.9f) * 3f - arc * 0.4f, -arc * 0.8f, Mathf.Sin(t * 0.6f) * 3f + arc * 0.3f);
+            Rot(lowerR, 0f, 0f, Mathf.Sin(t * 0.9f + 1f) * 4f - arc * 0.3f);
+            Rot(handR, flick, 0f, flick * 0.5f);
+            Rot(fan, 0f, Mathf.Sin(t * 4.5f + 0.4f) * 5f, 0f);
+            Rot(rib1, Mathf.Sin(t * 2.3f) * 6f, 0f, Mathf.Sin(t * 1.9f) * 5f);
+            Rot(rib2, Mathf.Sin(t * 2.3f - 0.7f) * 8f, 0f, Mathf.Sin(t * 1.9f - 0.6f) * 7f);
+            Rot(upperL, 0f, 0f, breathe * 1.5f);
+            Rot(lowerL, Mathf.Sin(t * 0.8f) * 2f, 0f, 0f);
+        }
+    }
+}

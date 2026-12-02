@@ -1,0 +1,407 @@
+using System.Collections.Generic;
+using Photon.Pun;
+using UnityEngine;
+using UnityEngine.AI;
+
+namespace Sedimented
+{
+    /// <summary>
+    /// Red light, green light.
+    /// Green: she roams, and hunts any player inside her range (the radius at which her music is audible).
+    /// After a random while with someone in range she stops, the "shh" plays, and the lights around her go out.
+    /// Red: she is frozen. Every player who was in range when the shh played is in the round: if their position
+    /// moves, the "detected" sting plays and they die on the spot. Then the lights come back and she resumes.
+    /// The host runs the state machine; each client watches its own player's movement and reports it.
+    /// </summary>
+    public class SedimentedAI : MonoBehaviour
+    {
+        public enum State { Spawn, Roam, Chase, Attack, Shh, Blackout, Resume, Stun, Despawn, Dead }
+
+        public Transform model;
+        public AudioSource music;
+        public AudioSource voice;
+        public SedimentedIdle idle;
+
+        private Enemy enemy;
+        private PhotonView photonView;
+        private EnemyHealth health;
+        private State state = State.Spawn;
+        private bool impulse = true;
+        private float stateTimer;
+        private float shhTimer;            // counts down while someone has been in range long enough
+        private float inRangeFor;          // how long the nearest player has been inside the range
+        private Vector3 destination;
+        private PlayerAvatar target;
+        private float lostTimer;
+        private float hitCooldown;
+        private float musicFade;
+        private readonly HashSet<int> roundPlayers = new HashSet<int>();   // view ids of players in the current round
+        private readonly HashSet<int> killed = new HashSet<int>();
+        private Vector3 lastPos;
+        private float walkPhase;
+        private Quaternion facing = Quaternion.identity;
+        private Transform headBone;
+        private PlayerAvatar caughtPlayer;      // whoever she detected, while the lock lasts
+        private float caughtLockLeft;
+        private bool facingSet;
+        private const float AttackRange = 2.3f;
+
+        private void Awake()
+        {
+            enemy = GetComponent<Enemy>();
+            photonView = GetComponent<PhotonView>();
+            health = GetComponent<EnemyHealth>();
+            var spawn = GetComponent<EnemyStateSpawn>();
+            if (spawn) spawn.OnSpawn.AddListener(OnSpawn);
+            if (health) { health.onDeath.AddListener(OnDeath); health.onHurt.AddListener(OnHurt); }
+            var vision = GetComponent<EnemyVision>();
+            if (vision) vision.onVisionTriggered.AddListener(() => OnSeen(vision.onVisionTriggeredPlayer));
+            if (model) foreach (Transform t in model.GetComponentsInChildren<Transform>(true)) if (t.name == "Head") headBone = t;
+            if (headBone) enemy.KillLookAtTransform = headBone;
+        }
+
+        private void OnEnable()
+        {
+            if (photonView) photonView.RefreshRpcMonoBehaviourCache();
+            state = State.Spawn; impulse = true; stateTimer = 0f; target = null;
+            shhTimer = Random.Range(Plugin.ShhMin.Value, Plugin.ShhMax.Value);
+            Blackout.End(); // in case a previous copy of her left the lights off on this client
+        }
+
+        private void OnDisable() { if (music) music.Stop(); if (state == State.Blackout) Blackout.End(); }
+
+        private void OnSpawn() { Set(State.Roam); }
+        private void OnHurt() { if (state == State.Roam && SemiFunc.IsMasterClientOrSingleplayer()) { target = Nearest(Plugin.Range.Value * 2f); if (target) Set(State.Chase); } }
+        private void OnDeath()
+        {
+            if (state == State.Blackout) BlackoutEnd();
+            Set(State.Dead);
+            if (music) music.Stop();
+        }
+        private void OnSeen(PlayerAvatar p)
+        {
+            if (!SemiFunc.IsMasterClientOrSingleplayer() || !Alive(p)) return;
+            if (state == State.Roam) { target = p; Set(State.Chase); }
+        }
+
+        // ------------------------------------------------------------------ frame
+        private void Update()
+        {
+            if (SemiFunc.IsMasterClientOrSingleplayer()) HostLogic();
+            MusicLogic();
+            WalkLogic();
+            CaughtLockLogic();
+        }
+
+        private void HostLogic()
+        {
+            if (state == State.Dead) return;
+            if (enemy.IsStunned() && state != State.Blackout) { Set(State.Stun); }
+            else if (enemy.CurrentState == EnemyState.Despawn && state != State.Blackout) { Set(State.Despawn); }
+
+            // keep her around while she has someone to hunt
+            if (target && state != State.Despawn)
+            {
+                EnemyParent ep = enemy.EnemyParent;
+                if (ep.SpawnedTimer < 30f) ep.SpawnedTimer = 30f;
+                if (enemy.CurrentState == EnemyState.Despawn && !ep.forceLeave) enemy.CurrentState = EnemyState.Roaming;
+            }
+
+            float range = Plugin.Range.Value;
+            PlayerAvatar nearest = Nearest(range);
+            // caught on a step or a prop: snap the body back onto the agent
+            if ((state == State.Roam || state == State.Chase) && enemy.Rigidbody.notMovingTimer > 2.5f && enemy.NavMeshAgent.AgentVelocity.magnitude > 0.2f)
+            {
+                enemy.Rigidbody.Teleport(); enemy.Rigidbody.notMovingTimer = 0f;
+            }
+            inRangeFor = nearest ? inRangeFor + Time.deltaTime : 0f;
+
+            switch (state)
+            {
+                case State.Spawn:
+                    if (Impulse()) stateTimer = 1.5f;
+                    if ((stateTimer -= Time.deltaTime) <= 0f) Set(State.Roam);
+                    break;
+
+                case State.Roam:
+                    if (Impulse()) { stateTimer = 14f; if (!PickRoamPoint()) stateTimer = 2f; }
+                    enemy.NavMeshAgent.OverrideAgent(Plugin.WalkSpeed.Value, enemy.NavMeshAgent.DefaultAcceleration, 0.2f);
+                    if (destination != Vector3.zero) enemy.NavMeshAgent.SetDestination(destination);
+                    if (enemy.Rigidbody.notMovingTimer > 1f) stateTimer -= Time.deltaTime * 3f;
+                    if ((stateTimer -= Time.deltaTime) <= 0f || Vector3.Distance(transform.position, destination) < 1.5f) { impulse = true; }
+                    if (nearest) { target = nearest; Set(State.Chase); }
+                    break;
+
+                case State.Chase:
+                    if (Impulse()) lostTimer = 0f;
+                    if (!Alive(target)) { target = Nearest(range * 1.5f); if (!target) { Set(State.Roam); break; } }
+                    float dist = Vector3.Distance(transform.position, target.transform.position);
+                    if (dist > range * 1.5f) { lostTimer += Time.deltaTime; if (lostTimer > 10f) { target = null; Set(State.Roam); break; } }
+                    else lostTimer = 0f;
+                    hitCooldown -= Time.deltaTime;
+                    if (dist < AttackRange)
+                    {
+                        // close enough: she holds her ground instead of walking into you, and attacks when she may
+                        enemy.NavMeshAgent.Stop(0.3f);
+                        if (hitCooldown <= 0f && Plugin.TouchDamage.Value > 0) { Set(State.Attack); break; }
+                    }
+                    else
+                    {
+                        enemy.NavMeshAgent.OverrideAgent(Plugin.ChaseSpeed.Value, enemy.NavMeshAgent.DefaultAcceleration, 0.2f);
+                        enemy.NavMeshAgent.SetDestination(target.transform.position);
+                    }
+                    // the game: only once someone has been in range for a few seconds
+                    if (inRangeFor >= Plugin.ShhGrace.Value) shhTimer -= Time.deltaTime;
+                    if (shhTimer <= 0f && nearest) Set(State.Shh);
+                    break;
+
+                case State.Attack:
+                    // she stops, winds up, and sweeps; the hit lands part-way through if you are still in reach
+                    if (Impulse()) { stateTimer = 1.3f; hitCooldown = 2.2f; enemy.NavMeshAgent.Stop(1.3f); }
+                    enemy.NavMeshAgent.Stop(0.3f);
+                    if (stateTimer > 0.75f && (stateTimer -= Time.deltaTime) <= 0.75f && Alive(target) && Vector3.Distance(transform.position, target.transform.position) < AttackRange + 0.6f)
+                        target.playerHealth.HurtOther(Plugin.TouchDamage.Value, transform.position, false, SemiFunc.EnemyGetIndex(enemy));
+                    else stateTimer -= Time.deltaTime;
+                    if (stateTimer <= 0f) Set(Alive(target) ? State.Chase : State.Roam);
+                    break;
+
+                case State.Shh:
+                    if (Impulse())
+                    {
+                        stateTimer = 0.6f;                 // the shh + a short flicker, then the lights die
+                        enemy.NavMeshAgent.Stop(2f);
+                        roundPlayers.Clear(); killed.Clear();
+                        foreach (PlayerAvatar p in SemiFunc.PlayerGetList())
+                            if (Alive(p) && Vector3.Distance(p.transform.position, transform.position) <= range) roundPlayers.Add(p.photonView.ViewID);
+                        float duration = Random.Range(Plugin.BlackoutMin.Value, Plugin.BlackoutMax.Value);
+                        int[] ids = new List<int>(roundPlayers).ToArray();
+                        FreezeOthers(duration + stateTimer + 1.0f);          // the blackout stops every other enemy in range too
+                        ShhRPC(transform.position, duration, ids);
+                        if (SemiFunc.IsMultiplayer()) photonView.RPC("Sedimented_ShhRPC", RpcTarget.Others, transform.position, duration, ids);
+                    }
+                    enemy.NavMeshAgent.Stop(0.5f);
+                    if ((stateTimer -= Time.deltaTime) <= 0f) Set(State.Blackout);
+                    break;
+
+                case State.Blackout:
+                    if (Impulse()) { stateTimer = Blackout.Duration; }
+                    enemy.NavMeshAgent.Stop(0.5f);
+                    if ((stateTimer -= Time.deltaTime) <= 0f) { BlackoutEnd(); Set(State.Resume); }
+                    break;
+
+                case State.Resume:
+                    if (Impulse()) { stateTimer = 1.0f; shhTimer = Random.Range(Plugin.ShhMin.Value, Plugin.ShhMax.Value); }
+                    enemy.NavMeshAgent.Stop(0.3f);
+                    if ((stateTimer -= Time.deltaTime) <= 0f) Set(target ? State.Chase : State.Roam);
+                    break;
+
+                case State.Stun:
+                    enemy.NavMeshAgent.Stop(0.3f);
+                    if (!enemy.IsStunned()) Set(target ? State.Chase : State.Roam);
+                    break;
+
+                case State.Despawn:
+                    enemy.NavMeshAgent.Stop(0.3f);
+                    if (enemy.CurrentState != EnemyState.Despawn) Set(State.Roam);
+                    break;
+            }
+        }
+
+        private void FreezeOthers(float seconds)
+        {
+            if (!Plugin.FreezeOthers.Value || !EnemyDirector.instance) return;
+            float r = Plugin.Range.Value * Plugin.LightRadiusFactor.Value; int n = 0;
+            foreach (EnemyParent ep in EnemyDirector.instance.enemiesSpawned)
+            {
+                if (!ep || !ep.Enemy || ep.Enemy == enemy || !ep.Spawned) continue;
+                if (Vector3.Distance(ep.Enemy.transform.position, transform.position) > r) continue;
+                ep.Enemy.Freeze(seconds); n++;
+            }
+            if (n > 0) Plugin.Log.LogInfo("blackout froze " + n + " other enemies");
+        }
+
+        private void BlackoutEnd()
+        {
+            LightsRPC();
+            if (SemiFunc.IsMultiplayer()) photonView.RPC("Sedimented_LightsRPC", RpcTarget.Others);
+        }
+        private void LightsRPC()
+        {
+            Blackout.End();
+            if (voice && Sounds.Clap) { voice.transform.localPosition = new Vector3(0f, 1.6f, 0f); voice.PlayOneShot(Sounds.Clap, Plugin.VoiceVolume.Value); }   // her clap: green light
+        }
+
+        // ------------------------------------------------------------------ local presentation (every client)
+        private Vector3 LookPoint() { return headBone ? headBone.position : transform.position + Vector3.up * 2.3f; }
+
+        /// <summary>The Ceiling Eye's hold: soft aim, zoom and vignette for the caught player, eyes locked on her for everyone.</summary>
+        private void CaughtLockLogic()
+        {
+            if (!caughtPlayer) return;
+            caughtLockLeft -= Time.deltaTime;
+            if (caughtLockLeft <= 0f || caughtPlayer.deadSet) { caughtPlayer = null; return; }
+            Vector3 look = LookPoint();
+            SemiFunc.PlayerEyesOverride(caughtPlayer, look, 0.1f, gameObject);
+            caughtPlayer.OverridePupilSize(2f, 5, 5f, 0.5f, 5f, 0.5f);
+            if (!caughtPlayer.isLocal) return;
+            if (CameraAim.Instance) CameraAim.Instance.AimTargetSoftSet(look, 0.1f, 2f, 10f, gameObject, 100);
+            if (PostProcessing.Instance) PostProcessing.Instance.VignetteOverride(new Color(0.8f, 0f, 0f), 0.6f, 1f, 1f, 0.5f, 0.1f, gameObject);
+            if (PostProcessing.Instance) PostProcessing.Instance.SaturationOverride(-30f, 1f, 0.5f, 0.1f, gameObject);
+            if (CameraZoom.Instance) CameraZoom.Instance.OverrideZoomSet(40f, 0.1f, 1f, 1f, gameObject, 50);
+        }
+
+        private void MusicLogic()
+        {
+            if (!music) return;
+            bool hunting = state == State.Chase || state == State.Attack || state == State.Resume;
+            float want = hunting ? Plugin.MusicVolume.Value * 0.8f : 0f;          // a touch under the configured level
+            bool cut = state == State.Shh || state == State.Blackout;             // red light: dead silence
+            musicFade = cut ? 0f : Mathf.MoveTowards(musicFade, want, Time.deltaTime * 0.8f);
+            if (musicFade > 0.001f)
+            {
+                if (!music.isPlaying && Sounds.Music) { music.clip = Sounds.Music; music.Play(); }
+                music.volume = musicFade;
+            }
+            else if (music.isPlaying) music.Stop();
+        }
+
+        private void LateUpdate()
+        {
+            if (!model || !enemy || !enemy.Rigidbody) return;
+            // face the way she moves (or her target when she stands and attacks), ignoring the physics body's yaw
+            Vector3 fwd = Vector3.zero;
+            if ((state == State.Attack || state == State.Shh || state == State.Blackout || (state == State.Chase && enemy.NavMeshAgent.AgentVelocity.magnitude < 0.3f)) && target) fwd = target.transform.position - transform.position;
+            else if (enemy.NavMeshAgent != null && enemy.NavMeshAgent.AgentVelocity.magnitude > 0.15f) fwd = enemy.NavMeshAgent.AgentVelocity;
+            fwd.y = 0f;
+            if (fwd.sqrMagnitude > 0.01f) { Quaternion want = Quaternion.LookRotation(fwd); facing = facingSet ? Quaternion.Slerp(facing, want, Time.deltaTime * 5f) : want; facingSet = true; }
+            if (facingSet) model.rotation = facing;
+            // keep her feet on the floor whatever height the physics capsule rides at
+            Vector3 from = enemy.Rigidbody.transform.position + Vector3.up * 0.5f;
+            if (Physics.Raycast(from, Vector3.down, out RaycastHit hit, 4f, LayerMask.GetMask("Default")))
+            {
+                Vector3 p = model.position; p.y = Mathf.Lerp(p.y, hit.point.y + 0.01f, 0.5f); model.position = p;
+            }
+        }
+
+        private void WalkLogic()
+        {
+            if (!idle) return;
+            Vector3 p = transform.position;
+            float speed = (p - lastPos).magnitude / Mathf.Max(Time.deltaTime, 1e-4f);
+            lastPos = p;
+            idle.frozen = state == State.Shh || state == State.Blackout || state == State.Dead;
+            idle.attacking = state == State.Attack;
+            idle.walk = Mathf.Clamp01(speed / 2.5f);
+        }
+
+        // ------------------------------------------------------------------ helpers
+        private bool Impulse() { if (!impulse) return false; impulse = false; return true; }
+        private static bool Alive(PlayerAvatar p) { return p && !p.deadSet && !p.isDisabled; }
+
+        private PlayerAvatar Nearest(float range)
+        {
+            PlayerAvatar best = null; float bestD = range;
+            foreach (PlayerAvatar p in SemiFunc.PlayerGetList())
+            {
+                if (!Alive(p)) continue;
+                float d = Vector3.Distance(p.transform.position, transform.position);
+                if (d < bestD) { bestD = d; best = p; }
+            }
+            return best;
+        }
+
+        private bool PickRoamPoint()
+        {
+            LevelPoint lp = SemiFunc.LevelPointGet(transform.position, 5f, 20f) ?? SemiFunc.LevelPointGet(transform.position, 0f, 999f);
+            if (lp && NavMesh.SamplePosition(lp.transform.position + Random.insideUnitSphere * 2f, out NavMeshHit hit, 5f, -1)) { destination = hit.position; return true; }
+            destination = Vector3.zero; return false;
+        }
+
+        private void Set(State s)
+        {
+            if (!SemiFunc.IsMasterClientOrSingleplayer() || s == state) return;
+            state = s; impulse = true; stateTimer = 0f;
+            if (SemiFunc.IsMultiplayer()) photonView.RPC("Sedimented_StateRPC", RpcTarget.Others, (int)s);
+        }
+
+        /// <summary>Called by the local blackout watcher when this client's player moved during a round.</summary>
+        internal void ReportMoved()
+        {
+            int id = PlayerAvatar.instance.photonView.ViewID;
+            if (SemiFunc.IsMasterClientOrSingleplayer()) Caught(id);
+            else photonView.RPC("Sedimented_MovedRPC", RpcTarget.MasterClient, id);
+        }
+
+        private void Caught(int viewId)
+        {
+            if (state != State.Blackout && state != State.Shh) return;
+            if (!roundPlayers.Contains(viewId) || killed.Contains(viewId)) return;
+            killed.Add(viewId);
+            PlayerAvatar victim = null;
+            foreach (PlayerAvatar p in SemiFunc.PlayerGetList()) if (p.photonView.ViewID == viewId) victim = p;
+            if (!Alive(victim)) return;
+            Vector3 pos = victim.transform.position;
+            DetectedRPC(pos, viewId);
+            if (SemiFunc.IsMultiplayer()) photonView.RPC("Sedimented_DetectedRPC", RpcTarget.Others, pos, viewId);
+            StartCoroutine(KillAfter(victim, pos, Plugin.DetectedDelay.Value));   // let the "detected" sting be heard before the death
+            Plugin.Log.LogInfo("caught " + victim.name + " moving during the blackout");
+        }
+
+        private System.Collections.IEnumerator KillAfter(PlayerAvatar victim, Vector3 pos, float delay)
+        {
+            yield return new WaitForSeconds(delay);
+            if (Alive(victim)) victim.playerHealth.HurtOther(Plugin.InstantKill.Value ? 9999 : Plugin.CaughtDamage.Value, pos, false, SemiFunc.EnemyGetIndex(enemy));
+        }
+
+        // ------------------------------------------------------------------ RPCs
+        [PunRPC]
+        public void Sedimented_StateRPC(int s, PhotonMessageInfo info = default)
+        {
+            if (SemiFunc.MasterOnlyRPC(info)) { state = (State)s; impulse = true; }
+        }
+
+        [PunRPC]
+        public void Sedimented_ShhRPC(Vector3 at, float duration, int[] players, PhotonMessageInfo info = default)
+        {
+            if (SemiFunc.MasterOnlyRPC(info)) ShhRPC(at, duration, players);
+        }
+        private void ShhRPC(Vector3 at, float duration, int[] players)
+        {
+            if (voice && Sounds.Shh) { voice.transform.localPosition = new Vector3(0f, 1.6f, 0f); voice.PlayOneShot(Sounds.Shh, Plugin.VoiceVolume.Value); }
+            bool me = PlayerAvatar.instance && System.Array.IndexOf(players, PlayerAvatar.instance.photonView.ViewID) >= 0;
+            Blackout.Begin(this, at, duration, me);
+        }
+
+        [PunRPC]
+        public void Sedimented_LightsRPC(PhotonMessageInfo info = default) { if (SemiFunc.MasterOnlyRPC(info)) LightsRPC(); }
+
+        [PunRPC]
+        public void Sedimented_MovedRPC(int viewId, PhotonMessageInfo info = default)
+        {
+            if (SemiFunc.IsMasterClientOrSingleplayer()) Caught(viewId);
+        }
+
+        [PunRPC]
+        public void Sedimented_DetectedRPC(Vector3 at, int victimId, PhotonMessageInfo info = default)
+        {
+            if (SemiFunc.MasterOnlyRPC(info)) DetectedRPC(at, victimId);
+        }
+        private void DetectedRPC(Vector3 at, int victimId)
+        {
+            if (voice && Sounds.Detected) { voice.transform.position = at + Vector3.up * 1.2f; voice.PlayOneShot(Sounds.Detected, Plugin.VoiceVolume.Value); }
+            Blackout.Flash(PlayerAvatar.instance && PlayerAvatar.instance.photonView.ViewID == victimId);
+            // the caught player is turned to face her for their last moment, and the death camera keeps looking at her
+            foreach (PlayerAvatar p in SemiFunc.PlayerGetList())
+            {
+                if (p.photonView.ViewID != victimId) continue;
+                caughtPlayer = p; caughtLockLeft = Plugin.DetectedDelay.Value + 1.5f;
+                if (p.isLocal && CameraAim.Instance)
+                {
+                    if (p.physGrabber) p.physGrabber.ReleaseObject(-1, 0.5f);
+                    CameraAim.Instance.AimTargetSet(LookPoint(), 0.5f, 2f, gameObject, 100);   // the Ceiling Eye's snap
+                    if (CameraGlitch.Instance) CameraGlitch.Instance.PlayLongHurt(false);     // the red hurt filter you get when you die
+                }
+            }
+        }
+    }
+}

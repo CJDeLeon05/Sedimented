@@ -1,0 +1,8 @@
+# build output
+bin/
+obj/
+# generated model files (rebuild with tools/build_model.py + tools/unity_build.ps1); the shipped bundle is kept
+model/*
+!model/bundle/
+model/bundle/*
+!model/bundle/sedimented

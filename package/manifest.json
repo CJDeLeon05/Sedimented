@@ -1,0 +1,10 @@
+{
+    "name": "Sedimented",
+    "version_number": "0.2.0",
+    "website_url": "",
+    "description": "The Sedimented (Limbus Company) as a rigged 3D model for R.E.P.O.",
+    "dependencies": [
+        "BepInEx-BepInExPack-5.4.2305",
+        "Zehs-REPOLib-4.5.1"
+    ]
+}
