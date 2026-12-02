@@ -481,7 +481,7 @@ namespace Sedimented
                 // must be hidden from everyone
                 bool seen = false;
                 foreach (PlayerAvatar p in players)
-                    if (!Physics.Linecast(at + Vector3.up * 2.3f, p.transform.position + Vector3.up * 1.2f, enemy.VisionMask, QueryTriggerInteraction.Ignore)) { seen = true; break; }
+                    if (SeesFrom(at + Vector3.up * 2.3f, p, 60f, enemy.VisionMask)) { seen = true; break; }
                 if (seen) continue;
                 enemy.EnemyTeleported(at);
                 if (voice && Sounds.Teleport) voice.PlayOneShot(Sounds.Teleport, Plugin.VoiceVolume.Value);
@@ -498,13 +498,30 @@ namespace Sedimented
             return false;
         }
 
-        private bool CanSee(PlayerAvatar p)
+        private static readonly RaycastHit[] sightHits = new RaycastHit[32];
+        /// <summary>The game's own rule: cast through the vision mask and accept if the nearest thing that is not an enemy is the player.</summary>
+        internal static bool SeesFrom(Vector3 eye, PlayerAvatar p, float maxDistance, LayerMask mask)
         {
             if (!p) return false;
+            Vector3 to = (p.PlayerVisionTarget && p.PlayerVisionTarget.VisionTransform) ? p.PlayerVisionTarget.VisionTransform.position : p.transform.position + Vector3.up * 1.2f;
+            Vector3 dir = to - eye; float dist = dir.magnitude;
+            if (dist > maxDistance || dist < 0.01f) return false;
+            int n = Physics.RaycastNonAlloc(eye, dir / dist, sightHits, dist + 0.05f, mask, QueryTriggerInteraction.Ignore);
+            float nearest = float.MaxValue; bool nearestIsPlayer = true;
+            for (int i = 0; i < n; i++)
+            {
+                Transform t = sightHits[i].transform;
+                if (!t || t.CompareTag("Enemy") || t.GetComponentInParent<EnemyRigidbody>()) continue;
+                bool isPlayer = t.CompareTag("Player") || t.GetComponentInParent<PlayerAvatar>() == p || t.GetComponentInParent<PlayerTumble>();
+                if (sightHits[i].distance < nearest) { nearest = sightHits[i].distance; nearestIsPlayer = isPlayer; }
+            }
+            return nearestIsPlayer;
+        }
+
+        private bool CanSee(PlayerAvatar p)
+        {
             Vector3 eye = headBone ? headBone.position : transform.position + Vector3.up * 2.3f;
-            Vector3 to = p.transform.position + Vector3.up * 1.2f;
-            if (Vector3.Distance(eye, to) > Plugin.Range.Value * 1.6f) return false;
-            return !Physics.Linecast(eye, to, enemy.VisionMask, QueryTriggerInteraction.Ignore);
+            return SeesFrom(eye, p, Plugin.Range.Value * 1.6f, enemy.VisionMask);
         }
 
         private bool PickRoamPoint()
