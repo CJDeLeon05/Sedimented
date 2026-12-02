@@ -77,7 +77,7 @@ namespace Sedimented
             CaughtDamage = Config.Bind("Game", "CaughtDamage", 100, "Damage instead, when InstantKill is off.");
             FreezeOthers = Config.Bind("Game", "FreezeOtherEnemies", true, "The blackout also freezes every other enemy within her range, so standing still is genuinely safe.");
             SettleSeconds = Config.Bind("Game", "SettleSeconds", 0.4f, "Seconds after the lights go out during which moving is still allowed.");
-            DetectedDelay = Config.Bind("Game", "DetectedDelay", 1.2f, "Seconds between the detected sound and the death, so the sting is heard first.");
+            DetectedDelay = Config.Bind("Game", "SpottedToDeath", 0.7f, "Seconds between being spotted and the death.");
             LightRadiusFactor = Config.Bind("Blackout", "LightRadiusFactor", 1.2f, "Lights within Range x this go out.");
             ShadeStrength = Config.Bind("Blackout", "ShadeStrength", 0.92f, "How dark the screen gets (0-1).");
             MusicVolume = Config.Bind("Audio", "MusicVolume", 0.8f, "Her theme while she hunts.");

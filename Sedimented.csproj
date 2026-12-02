@@ -22,7 +22,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="tools\**;model\**;sprites\**;package\**" />
+    <Compile Remove="tools\**;model\**;sprites\**;sprites_x4\**;package\**;unity\**" />
   </ItemGroup>
 
   <ItemGroup>
