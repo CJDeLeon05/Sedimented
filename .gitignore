@@ -12,3 +12,6 @@ blender/renders/
 blender/*.blend1
 model/body_v2.json
 blender/sedimented_v2.blend
+model/sedimented_model_v2.json
+model/uv_checker_v2.png
+model/uv_layout_v2.png
