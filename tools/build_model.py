@@ -576,7 +576,7 @@ sash_profile = [_sash_row(Y(178), 0.010), _sash_row(Y(187), 0.018), _sash_row(Y(
 _sash = lathe("Sash", sash_profile, 96, 6, chain_weights([(HIPS, 1.45), (SPINE, 1.6)]), variant="limb",
               relief=lambda th, yy, r: 0.009 * np.cos(16 * th + 0.5) + 0.004 * np.cos(5 * th))
 parts.append(_sash)
-knot = np.array([0.0, Y(189), _skirt_r(Y(189), 2) + 0.035 + 0.018 + 0.03])
+knot = np.array([0.0, Y(188), _skirt_r(Y(188), 2) + 0.035 + 0.022 + 0.02])
 _knot = blob("SashKnot", knot, (0.04, 0.03, 0.026), (1, 0, 0), (0, 0, 1), 12, 8, single(HIPS), None); _knot.variant = "limb"; parts.append(_knot)
 for sx in (1, -1):
     parts.append(tube(f"SashTail_{'R' if sx > 0 else 'L'}", knot + np.array([sx * 0.02, -0.02, 0.0]), knot + np.array([sx * 0.09, -0.22, 0.06]),
@@ -642,7 +642,7 @@ for k in range(6):   # the dark seams between the six segments
 parts.append(blob("Rosette", bow_centre + np.array([0, 0, 0.034]), (0.032, 0.032, 0.016), (1, 0, 0), (0, 0, 1), 16, 8, single(CHEST), "gold"))
 parts.append(blob("RosetteCore", bow_centre + np.array([0, 0, 0.052]), (0.012, 0.012, 0.008), (1, 0, 0), (0, 0, 1), 10, 6, single(CHEST), "mauve"))
 for sx in (1, -1):
-    parts.append(tube(f"Tie_{'R' if sx > 0 else 'L'}", bow_centre + np.array([sx * 0.03, -0.10, -0.004]), bow_centre + np.array([sx * 0.11, -0.42, -0.02]),
+    parts.append(tube(f"Tie_{'R' if sx > 0 else 'L'}", bow_centre + np.array([sx * 0.03, -0.10, -0.004]), bow_centre + np.array([sx * 0.11, -0.40, -0.09]),
                       [(0, 0.045), (0.5, 0.050), (0.85, 0.042), (1, 0.004)], 10, 8, single(CHEST), up_hint=(0, 0, 1), flat=(1.0, 0.18), solid="mauve"))
 parts.append(blob("RosetteTop", np.array([0, Y(118), 0.08 + 0.18 + 0.025]), (0.028, 0.028, 0.014), (1, 0, 0), (0, 0, 1), 12, 6, single(NECK), "gold"))
 # the small white plate at the waist
@@ -1050,9 +1050,11 @@ def add_fan():
             if np.dot(np.cross(Tb - Ta, Tc - Ta), outward) < 0: t = (t[0], t[2], t[1])
             TRI.extend(t)
     # (streamers removed: they could not hang without passing through the cuff)
+FAN_V0, FAN_T0 = len(V), len(TRI)
 add_fan()
 for p in parts_fan:
     p.rect = placed["solid:" + p.solid]; add_grid_part(p)
+FAN_V1, FAN_T1 = len(V), len(TRI)
 
 _ymin = min(v[1] for v in V)
 for v in V: v[1] -= _ymin

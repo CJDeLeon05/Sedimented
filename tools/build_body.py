@@ -47,7 +47,8 @@ def skirt_relief_v2(th, yy, r):
     band2 = smooth((yy - Y(368)) / 0.015) * smooth((Y(333) - yy) / 0.02)
     pleats = 0.032 * band1 * tri(22, 1.2) * (1 + 0.25 * np.sin(3 * th + 0.5)) + 0.055 * band2 * tri(28, 0.3) * (1 + 0.3 * np.sin(3 * th))
     ridge = 0.014 * np.exp(-((yy - Y(332)) / 0.012) ** 2) + 0.010 * np.exp(-((yy - Y(301)) / 0.012) ** 2)
-    return base + lumps + pleats + ridge + creases
+    under_drape = smooth((yy - Y(252)) / 0.03)                                   # the drape covers the skirt above its hem
+    return (base + lumps) * (1 - 0.85 * under_drape) + pleats + ridge + creases
 
 def lathe_sdf(profile, X, Y_, Z, relief=None):
     prof = sorted(profile, key=lambda r: r[0])
@@ -103,11 +104,8 @@ def body_fields(X, Y_, Z):
     shell = np.maximum(shell, (opening - phi) * 0.35)
     # hem: the front panels hang to a point at their inner edge and rise toward the sides; the back swags
     # end in a scalloped edge that sags at the centre
-    side = smooth((phi - opening) / (1.35 - opening))                     # 0 at the panel's inner edge, 1 by the side
-    hem_front = Y(258) + side * (Y(222) - Y(258))
-    hem_back = Y(250) - 0.03 * np.cos(phi) ** 2 + 0.025 * np.abs(np.sin(4.5 * phi + 0.3))
-    is_back = smooth((phi - 1.2) / 0.3)
-    hem = hem_front * (1 - is_back) + hem_back * is_back
+    side = smooth((phi - opening) / 0.5)                                  # 0 at the panel's inner edge, 1 a little way round
+    hem = Y(249) - 0.03 * (1 - side) + 0.02 * np.abs(np.sin(4.5 * phi + 0.3)) - 0.02 * np.cos(phi) ** 2 * smooth((phi - 2.0) / 0.6)
     f["overskirt"] = np.maximum(shell, hem - Y_).astype(np.float32)
     sash = lathe_sdf(sash_profile, X, Y_, Z, relief=lambda th, yy, r: 0.004 * np.cos(16 * th))
     f["sash"] = (np.abs(sash) - 0.014).astype(np.float32)
@@ -298,7 +296,9 @@ def jointed_hand(tag, bone_name, wrist, palm_dir, palm_normal, spread, lengths, 
     for k, (sx, L) in enumerate(zip(spread, lengths)):
         finger(tag, k, palm_end - palm_dir * 0.05 + side * sx, palm_dir + side * (sx * 2.2), L + 0.05, bone_name, unit(curl_dir))
 jointed_hand("R", HA_R, WR_R, fan_base - np.array(WR_R), fan_n, (-0.055, -0.028, 0.0, 0.028, 0.055), (0.20, 0.25, 0.28, 0.25, 0.20), -fan_n, "bone_sed")
-jointed_hand("L", HA_L, WR_L, lap_dir, unit((0.1, 0.35, 0.93)), (-0.05, -0.025, 0.0, 0.025, 0.05), (0.24, 0.30, 0.32, 0.29, 0.23), (0.0, -0.3, -1.0))
+lap_dir = unit((0.18, -0.72, 0.68))
+jointed_hand("L", HA_L, WR_L, lap_dir, unit((0.1, 0.5, 0.85)),
+             (-0.05, -0.025, 0.0, 0.025, 0.05), (0.24, 0.30, 0.32, 0.29, 0.23), (0.0, -1.0, 0.15))
 for p in parts:
     if p.name == "Thumb_R": hand_parts.append(p)
 # cuff lace: a ring just inside the cone's rim, thick enough to overlap it
@@ -359,6 +359,30 @@ for tag in ("R", "L"):
     m = np.array([o == "sleeve_" + tag for o in bown]); bvc[m] *= 0.95
 hvc = shade_hair(hv[None], hn[None])[0]
 
+# ---------------------------------------------------------------- the fan: built by the generator; its UVs re-homed into the v2 atlas
+t0 = time.time()
+gen = {"__name__": "build_model_full", "__file__": os.path.join(HERE, "build_model.py")}
+exec(compile(src, "build_model.py(full)", "exec"), gen)
+print(f"generator ran in full in {time.time() - t0:.0f} s (fan extracted)")
+gV, gN, gUV, gTRI, gBW, gplaced = gen["V"], gen["Nn"], gen["UV"], gen["TRI"], gen["BW"], gen["placed"]
+v0, v1, t0_, t1_ = gen["FAN_V0"], gen["FAN_V1"], gen["FAN_T0"], gen["FAN_T1"]
+gen_name = {"Fan": "fan", "FanLeaf": "fanleaf", "Ribbon": "ribbon"}
+def rehome(uv):
+    px, py = uv[0] * 4096, (1 - uv[1]) * 4096
+    for name, (x, y, w, h) in gplaced.items():
+        if x - 4 <= px <= x + w + 4 and y - 4 <= py <= y + h + 4:
+            tgt = rects.get(gen_name.get(name, name))
+            if tgt is None: break
+            lu, lv = (px - x) / w, (py - y) / h
+            X0, Y0, W, H = tgt
+            return [(X0 + lu * W) / ATLAS, 1 - (Y0 + lv * H) / ATLAS]
+    return [uv[0], uv[1]]
+fan_v = [gV[i] for i in range(v0, v1)]; fan_n = [gN[i] for i in range(v0, v1)]
+fan_uv = [rehome(gUV[i]) for i in range(v0, v1)]; fan_bw = [gBW[i] for i in range(v0, v1)]
+fan_tri = [t - v0 for t in gTRI[t0_:t1_]]
+fan_vc = [[0.45, 0.3, 0.45]] * len(fan_v)
+print(f"fan: {len(fan_v)} verts, {len(fan_tri)//3} tris")
+
 # ---------------------------------------------------------------- bones and export
 bones_out = [{"name": n, "parent": (BONE_INDEX[p] if p else -1), "pos": [float(c) for c in pos]} for n, p, pos in BONES]
 bidx = dict(BONE_INDEX)
@@ -378,7 +402,13 @@ def merge(*meshes):
         V.extend(map(list, v)); N.extend(map(list, n)); UV.extend(map(list, uv)); BWm.extend(bw); VC.extend(map(list, vc)); SEC.extend([sec] * len(v))
         TRI.extend(int(base + t) for t in np.asarray(tri).reshape(-1))
     return V, N, UV, TRI, BWm, VC, SEC
-V, N, UV, TRI, BWm, VC, SEC = merge((bv, bn, buv, bf, BW, bvc, "body"), (hv, hn, huv, hf, HBW, hvc, "hair"), (pv, pn, puv, ptri, pbw, pvc, "parts"))
+V, N, UV, TRI, BWm, VC, SEC = merge((bv, bn, buv, bf, BW, bvc, "body"), (hv, hn, huv, hf, HBW, hvc, "hair"), (pv, pn, puv, ptri, pbw, pvc, "parts"),
+                                    (fan_v, fan_n, fan_uv, fan_tri, fan_bw, fan_vc, "fan"))
+# feet on the floor: the hem is the lowest point
+_ymin = min(v[1] for v in V)
+for v in V: v[1] -= _ymin
+bones_out = [{"name": b["name"], "parent": int(b["parent"]), "pos": [float(b["pos"][0]), float(b["pos"][1] - (_ymin if b["parent"] >= 0 else 0.0)), float(b["pos"][2])]} for b in bones_out]
+print(f"dropped by {_ymin:.3f} m")
 bi, bwf = pack(BWm)
 out = {"height": 2.9, "bones": bones_out,
        "v": [round(float(c), 5) for p in V for c in p], "n": [round(float(c), 4) for p in N for c in p],

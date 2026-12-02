@@ -23,6 +23,7 @@ namespace Sedimented
         internal static ManualLogSource Log;
         internal static GameObject ModelPrefab;
         internal static Texture2D Atlas;
+        internal static Texture2D NormalMap;
         internal static Shader GameShader;
 
         // spawning
@@ -96,6 +97,7 @@ namespace Sedimented
             if (bundle == null) { Log.LogError("failed to load asset bundle " + bundlePath); return; }
             ModelPrefab = bundle.LoadAsset<GameObject>("Assets/Sedimented/Sedimented.prefab");
             Atlas = bundle.LoadAsset<Texture2D>("Assets/Sedimented/sedimented_atlas.png");
+            NormalMap = bundle.LoadAsset<Texture2D>("Assets/Sedimented/sedimented_normal.png");   // optional
             if (ModelPrefab == null || Atlas == null) { Log.LogError("prefab or atlas missing from bundle; assets: " + string.Join(", ", bundle.GetAllAssetNames())); return; }
             StartCoroutine(Sounds.LoadAll(dir));
             StartCoroutine(WarmAtlas());
@@ -175,7 +177,8 @@ namespace Sedimented
                 if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.black);
                 if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
                 if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.25f);
-                if (m.HasProperty("_NormalStrength")) m.SetFloat("_NormalStrength", 0f);
+                if (NormalMap && m.HasProperty("_NormalTexture")) { m.SetTexture("_NormalTexture", NormalMap); if (m.HasProperty("_NormalStrength")) m.SetFloat("_NormalStrength", 1f); }
+                else if (m.HasProperty("_NormalStrength")) m.SetFloat("_NormalStrength", 0f);
                 if (m.HasProperty("_TilingX")) m.SetFloat("_TilingX", 1f);
                 if (m.HasProperty("_TilingY")) m.SetFloat("_TilingY", 1f);
                 if (m.HasProperty("_OffsetX")) m.SetFloat("_OffsetX", 0f);

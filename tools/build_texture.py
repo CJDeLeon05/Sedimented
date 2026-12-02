@@ -30,6 +30,7 @@ pal_info = json.load(open(os.path.join(MODEL_DIR, "palette.json")))
 PAL = np.array([p["rgb"] for p in pal_info["palette"]], np.float32); SHARE = np.array([p["share"] for p in pal_info["palette"]], np.float32)
 DECALS = pal_info["decals"]
 atlas = np.zeros((ATLAS, ATLAS, 3), np.float32); atlas[:] = FALLBACK
+HEIGHT = np.zeros((ATLAS, ATLAS), np.float32)      # relief for the normal map: grooves negative, stitched patches positive
 
 # ---------------------------------------------------------------- helpers
 def value_noise(h, w, cells_y, cells_x, seed):
@@ -65,7 +66,8 @@ WHITE   = np.array([0.66, 0.57, 0.49], np.float32)    # the "dirty white" of the
 LILAC   = np.array([0.53, 0.43, 0.60], np.float32)    # light purple of the lower skirt
 VIOLET  = np.array([0.29, 0.11, 0.33], np.float32)    # the splotches
 PINK    = np.array([0.62, 0.44, 0.53], np.float32)    # the pinkish bits
-INDIGO  = np.array([0.24, 0.19, 0.29], np.float32)    # dark tops of the sleeves
+NAVY    = np.array([0.16, 0.18, 0.31], np.float32)    # the dark blue on her right shoulder
+MAGENTA = np.array([0.36, 0.09, 0.28], np.float32)    # the dark magenta stains on the sleeves
 HEM     = np.array([0.43, 0.32, 0.48], np.float32)    # violet of the ruffles
 HEM_LT  = np.array([0.52, 0.42, 0.57], np.float32)
 FLESH   = np.array([0.49, 0.30, 0.31], np.float32)    # the drape
@@ -132,9 +134,15 @@ def draw_decal(name, cx_px, cy_px, scale_x, scale_y, rect, wrap_u=False, rot_deg
         if xb <= xa or yb <= ya: continue
         sub = d[ya - py:yb - py, xa - px:xb - px]; a = sub[..., 3:4]
         atlas[ya:yb, xa:xb] = atlas[ya:yb, xa:xb] * (1 - a) + sub[..., :3] * a
+        HEIGHT[ya:yb, xa:xb] = np.maximum(HEIGHT[ya:yb, xa:xb], a[..., 0] * 0.6)        # a sewn-on patch stands proud
 
-def rect_fill(name, img):
+def rect_fill(name, img, wrap=12):
+    """Fill a rect; cylindrical islands also get their opposite edge painted into the gutter so the seam samples cleanly."""
     x0, y0, w, h = rects[name]; atlas[y0:y0 + h, x0:x0 + w] = img[:h, :w]
+    if wrap and name in ("skirt", "overskirt", "sash", "torso", "hair", "sleeve_R", "sleeve_L"):
+        atlas[y0:y0 + h, x0 - wrap:x0] = img[:h, w - wrap:w]; atlas[y0:y0 + h, x0 + w:x0 + w + wrap] = img[:h, :wrap]
+def height_fill(name, img):
+    x0, y0, w, h = rects[name]; HEIGHT[y0:y0 + h, x0:x0 + w] = np.maximum(HEIGHT[y0:y0 + h, x0:x0 + w], img[:h, :w]) if img.min() >= 0 else img[:h, :w]
 
 # ---------------------------------------------------------------- skirt island
 SKIRT_TOP = Y(179)
@@ -181,6 +189,7 @@ stroke = np.maximum(stroke, gather)
 dark = np.array([0.06, 0.03, 0.06], np.float32)
 cloth = cloth * (1 - stroke[..., None] * 0.92) + dark * stroke[..., None] * 0.92
 rect_fill("skirt", cloth)
+height_fill("skirt", -stroke * 1.0 + 0.5 * (band1 * tri(22, 1.2) + band2 * tri(28, 0.3)))
 
 # decals on the skirt: from each sprite, mapped by where the patch sits on the body
 def skirt_u(theta_mine): return (theta_mine + math.pi) / (2 * math.pi)   # my theta: 0 = front, +pi/2 = her right
@@ -220,6 +229,7 @@ cloth = cloth * (1 - ribbons[..., None] * 0.92) + mauve * ribbons[..., None] * 0
 seam = np.clip(1 - np.abs(th_mine - (-math.pi)) / 0.025, 0, 1) + np.clip(1 - np.abs(th_mine - math.pi) / 0.025, 0, 1)
 cloth = cloth * (1 - seam[..., None] * 0.7) + dark * seam[..., None] * 0.7
 rect_fill("torso", cloth)
+height_fill("torso", ribbons * 0.5 - seam * 0.6)
 for dec in DECALS:
     S = Fsp[dec["sprite"]]; cx, cy = dec["centre"]; row, col = cy * UPS, cx * UPS
     y = (S.bot - row) * S.s
@@ -234,16 +244,22 @@ for dec in DECALS:
 # ---------------------------------------------------------------- sleeves: patchwork plus the sprite's upper-arm patches
 for tag in ("R", "L"):
     x0, y0, w, h = rects["sleeve_" + tag]
-    # the fan arm (her right) carries the dark indigo stain at the shoulder, the other arm the lilac one
-    cloth = (stains(h, w, 1.2, 0.9, 31, WHITE, INDIGO, INDIGO * 0.8, 0.30, cells_m=0.26) if tag == "R"
-             else stains(h, w, 1.2, 0.9, 37, WHITE, LILAC, VIOLET, 0.32, cells_m=0.24))
+    # both sleeves: dark magenta stains with bits of the drape's wine; her right shoulder also wears the navy blot
+    cloth = stains(h, w, 1.2, 0.9, 31 if tag == "R" else 37, WHITE, MAGENTA, MAGENTA * 0.8, 0.28, cells_m=0.24, share2=0.07, stain2=WINE)
+    if tag == "R":
+        vv_ = 1.0 - (np.arange(h) + 0.5) / h; uu_ = (np.arange(w) + 0.5) / w; VV, UU = np.meshgrid(vv_, uu_, indexing="ij")
+        rag = value_noise(h, w, 4, 8, 53)
+        navy = (VV > 0.70 + 0.12 * (rag - 0.5)) & (UU < 0.5) & (np.abs(UU - 0.22) < 0.22 + 0.08 * (rag - 0.5))   # the upper outer shoulder
+        cloth = np.where(navy[..., None], NAVY * (0.95 + 0.1 * rag)[..., None], cloth)
     # a fold line where the puff meets the forearm cone (t ~ 0.5 of the island), and the open cuff's inside darker
     vv = 1.0 - (np.arange(h) + 0.5) / h
     line = np.clip(1 - np.abs(vv - 0.02) / 0.02, 0, 1)[:, None] * np.ones((1, w))
     cloth = cloth * (1 - line[..., None] * 0.6) + dark * line[..., None] * 0.6
     rect_fill("sleeve_" + tag, cloth)
 sleeve_decals = [d for d in DECALS if (lambda S, cy, cx: (S.bot - cy * UPS) * S.s > Y(190) and abs(cx * UPS - S.axis) * S.s >= 0.27)(Fsp[d["sprite"]], d["centre"][1], d["centre"][0])]
-for i, dec in enumerate(sleeve_decals[:6]):
+if sleeve_decals:
+    x0, y0, w, h = rects["sleeve_R"]; draw_decal(sleeve_decals[0]["file"], 0.30 * w, (1 - 0.80) * h, 0.8, 0.8, "sleeve_R")
+for i, dec in enumerate(sleeve_decals[1:6]):
     S = Fsp[dec["sprite"]]; tag = "R" if (dec["sprite"] == "Front" and dec["centre"][0] * UPS < S.axis) or dec["sprite"] == "Right" else "L"
     x0, y0, w, h = rects["sleeve_" + tag]
     u = 0.18 + 0.2 * (i % 2); v = 0.55 - 0.25 * ((i // 2) % 2)
@@ -326,6 +342,13 @@ if os.path.exists(ao_path):
         atlas[y0:y0 + h, x0:x0 + w] *= (1 - AO_STRENGTH + AO_STRENGTH * occ ** 1.4)[..., None]
     print("applied AO")
 
+# normal map from the height layer (tangent space, +Y up as Unity reads it)
+hgt = np.asarray(Image.fromarray((np.clip(HEIGHT * 0.5 + 0.5, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))).astype(np.float32) / 255 * 2 - 1
+gx = np.roll(hgt, -1, 1) - np.roll(hgt, 1, 1); gy = np.roll(hgt, -1, 0) - np.roll(hgt, 1, 0)
+NSTR = 6.0
+nx = -gx * NSTR; ny = gy * NSTR; nz = np.ones_like(nx)
+ln = np.sqrt(nx * nx + ny * ny + nz * nz); nrm = np.stack([nx / ln, ny / ln, nz / ln], -1)
+Image.fromarray((np.clip(nrm * 0.5 + 0.5, 0, 1) * 255).astype(np.uint8)).save(os.path.join(MODEL_DIR, "normal_v2.png"))
 out = Image.fromarray((np.clip(atlas, 0, 1) * 255).astype(np.uint8))
 out.save(os.path.join(MODEL_DIR, "sedimented_atlas_v2.png"))
 out.resize((1024, 1024), Image.LANCZOS).save(os.path.join(MODEL_DIR, "atlas_v2_small.png"))
