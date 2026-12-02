@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 VOXEL_BODY = 0.008
 VOXEL_HAIR = 0.0055
-TRIS_BODY = 30000
+TRIS_BODY = 36000
 TRIS_HAIR = 7000
 
 # ---------------------------------------------------------------- reuse the generator's sprites, profiles, rig and hair field
@@ -43,10 +43,11 @@ def skirt_relief_v2(th, yy, r):
     # the hem is pleated: a small frill (rows 300-332) and the main pleated flounce (332-368), both as sharp
     # triangle-wave pleats around the skirt, each band stitched on under a ridge
     tri = lambda k, ph: 2 * np.abs((((k * th + ph) / (2 * math.pi)) % 1.0) - 0.5) - 0.5     # -0.5..0.5, sharp
-    band1 = smooth((yy - Y(332)) / 0.02) * smooth((Y(302) - yy) / 0.02)
-    band2 = smooth((yy - Y(368)) / 0.015) * smooth((Y(333) - yy) / 0.02)
-    pleats = 0.032 * band1 * tri(22, 1.2) * (1 + 0.25 * np.sin(3 * th + 0.5)) + 0.055 * band2 * tri(28, 0.3) * (1 + 0.3 * np.sin(3 * th))
-    ridge = 0.014 * np.exp(-((yy - Y(332)) / 0.012) ** 2) + 0.010 * np.exp(-((yy - Y(301)) / 0.012) ** 2)
+    band1 = smooth((yy - Y(332)) / 0.012) * smooth((Y(302) - yy) / 0.012)
+    band2 = smooth((yy - Y(369)) / 0.008) * smooth((Y(333) - yy) / 0.012)
+    overhang = 0.030 * band1 + 0.055 * band2                                     # each band stands off the skirt like a stitched-on flounce
+    pleats = 0.040 * band1 * tri(22, 1.2) * (1 + 0.25 * np.sin(3 * th + 0.5)) + 0.075 * band2 * tri(28, 0.3) * (1 + 0.3 * np.sin(3 * th))
+    ridge = 0.012 * np.exp(-((yy - Y(332)) / 0.010) ** 2) + 0.008 * np.exp(-((yy - Y(301)) / 0.010) ** 2) + overhang
     under_drape = smooth((yy - Y(252)) / 0.03)                                   # the drape covers the skirt above its hem
     return (base + lumps) * (1 - 0.85 * under_drape) + pleats + ridge + creases
 
@@ -85,6 +86,8 @@ ARMS = {"R": (np.array(SH_R, np.float32), np.array(EL_R, np.float32), np.array(W
 def body_fields(X, Y_, Z):
     f = {}
     f["skirt"] = lathe_sdf(skirt_profile, X, Y_, Z, relief=skirt_relief_v2)
+    th_ = np.arctan2(X, -Z); zig = 2 * np.abs((((28 * th_ + 0.3) / (2 * np.pi)) % 1.0) - 0.5)       # 0 at a pleat's trough
+    f["skirt"] = np.maximum(f["skirt"], (Y(368) + 0.022 * (1 - zig)) - Y_)                        # troughs hang lower: a zigzag hem
     f["torso"] = lathe_sdf(torso_profile, X, Y_, Z, relief=torso_relief)
     f["neck"] = sd_capsule(X, Y_, Z, NECK_A, NECK_B, 0.075, 0.075)
     # the drape, sculpted like the sprite: three rolled swags across the back, each sagging at the centre and
@@ -143,7 +146,7 @@ def decimate(verts, faces, target):
     m = o3d.geometry.TriangleMesh(o3d.utility.Vector3dVector(verts.astype(np.float64)), o3d.utility.Vector3iVector(faces))
     m = m.simplify_quadric_decimation(target_number_of_triangles=target)
     m.remove_degenerate_triangles(); m.remove_duplicated_vertices(); m.remove_unreferenced_vertices()
-    m = m.filter_smooth_taubin(number_of_iterations=6)
+    m = m.filter_smooth_taubin(number_of_iterations=2)
     m.compute_vertex_normals()
     return np.asarray(m.vertices, np.float32), np.asarray(m.triangles, np.int64), np.asarray(m.vertex_normals, np.float32)
 

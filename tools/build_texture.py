@@ -61,19 +61,23 @@ def patchwork(h, w, metres_w, metres_h, seed):
     ink_col = np.array([0.05, 0.03, 0.05], np.float32)
     return col * (1 - ink[..., None] * 0.9) + ink_col * ink[..., None] * 0.9
 
-# the dress's colours by zone, read off the sprite (sampled, then lifted a little out of the painter's shadow)
-WHITE   = np.array([0.66, 0.57, 0.49], np.float32)    # the "dirty white" of the bodice, sleeves and mid skirt
-LILAC   = np.array([0.53, 0.43, 0.60], np.float32)    # light purple of the lower skirt
-VIOLET  = np.array([0.29, 0.11, 0.33], np.float32)    # the splotches
-PINK    = np.array([0.62, 0.44, 0.53], np.float32)    # the pinkish bits
-NAVY    = np.array([0.16, 0.18, 0.31], np.float32)    # the dark blue on her right shoulder
-MAGENTA = np.array([0.36, 0.09, 0.28], np.float32)    # the dark magenta stains on the sleeves
-HEM     = np.array([0.43, 0.32, 0.48], np.float32)    # violet of the ruffles
-HEM_LT  = np.array([0.52, 0.42, 0.57], np.float32)
-FLESH   = np.array([0.49, 0.30, 0.31], np.float32)    # the drape
-WINE    = np.array([0.28, 0.07, 0.16], np.float32)    # its velvet shadows
-ROSE    = np.array([0.58, 0.40, 0.41], np.float32)
-PLUM    = np.array([0.24, 0.09, 0.17], np.float32)    # waist band
+ZC = json.load(open(os.path.join(MODEL_DIR, "zone_colours.json")))
+def zc(zone, which, lift=1.0): return np.array(ZC[zone][which], np.float32) * lift
+# the dress's colours by zone, sampled raw from the sprites (model/zone_colours.json); nothing hand-tuned below
+WHITE   = zc("skirt_mid", "lit")
+LILAC   = zc("skirt_lower", "lit")
+VIOLET  = zc("skirt_lower", "deep")
+PINK    = zc("skirt_lower", "stain")
+NAVY    = zc("sleeve_R", "deep")
+MAGENTA = zc("sleeve_L", "stain")
+HEM     = zc("ruffles", "lit")
+HEM_LT  = zc("ruffles", "lit") * 1.12
+FLESH   = zc("drape", "lit")
+WINE    = zc("drape", "deep")
+ROSE    = zc("drape", "stain")
+PLUM    = zc("waist_band", "deep")
+BODICE_STAIN = zc("bodice", "stain"); BODICE_DEEP = zc("bodice", "deep")
+SLEEVE_WHITE = zc("sleeve_L", "lit")
 
 def zone_cloth(h, w, metres_w, metres_h, seed, base, splotches, outline=0.55, cells_m=PATCH_M):
     """base colour with hard-edged splotches: splotches = [(colour, share)], share of the area each covers.
@@ -180,8 +184,9 @@ for yedge in (Y(332), Y(301)):
     stroke = np.maximum(stroke, np.clip(1 - np.abs(yy - yedge) / 0.010, 0, 1))
 tri = lambda k, ph: 2 * np.abs((((k * th_gen + ph) / (2 * math.pi)) % 1.0) - 0.5)        # 0 at the trough, 1 at the crest
 band1 = ((yy < Y(302)) & (yy > Y(332))).astype(np.float32); band2 = ((yy < Y(333)) & (yy > Y(368))).astype(np.float32)
-pleat_shadow = band1 * np.clip(1 - tri(22, 1.2) / 0.22, 0, 1) + band2 * np.clip(1 - tri(28, 0.3) / 0.22, 0, 1)
-stroke = np.maximum(stroke, pleat_shadow * 0.8)
+pleat_shadow = band1 * np.clip(1 - tri(22, 1.2) / 0.18, 0, 1) + band2 * np.clip(1 - tri(28, 0.3) / 0.18, 0, 1)
+facet = band2 * (((28 * th_gen + 0.3) / (2 * math.pi)) % 1.0 < 0.5) * 0.35 + band1 * (((22 * th_gen + 1.2) / (2 * math.pi)) % 1.0 < 0.5) * 0.3
+stroke = np.maximum(stroke, np.maximum(pleat_shadow * 0.85, facet))
 # bustle gathers at the back: a few vertical strokes fading toward the sides
 back = np.clip(np.cos(th_gen), 0, None) ** 2
 gather = np.clip(1 - ((np.cos(5 * th_gen) + 1) / 2) / 0.06, 0, 1) * back * smooth((yy - Y(300)) / 0.2) * smooth((Y(240) - yy) / 0.1)
@@ -215,7 +220,7 @@ for dec in DECALS:
 # ---------------------------------------------------------------- torso island
 TORSO_TOP = 2.32; TORSO_BOT = Y(190)
 x0, y0, w, h = rects["torso"]
-cloth = stains(h, w, 1.3, TORSO_TOP - TORSO_BOT, 23, WHITE, LILAC, VIOLET, 0.30, cells_m=0.24)
+cloth = stains(h, w, 1.3, TORSO_TOP - TORSO_BOT, 23, zc("bodice", "lit"), BODICE_STAIN, BODICE_DEEP, 0.30, cells_m=0.24)
 vv = 1.0 - (np.arange(h) + 0.5) / h; yy = (TORSO_BOT + vv * (TORSO_TOP - TORSO_BOT))[:, None]
 uu = (np.arange(w) + 0.5) / w; th_mine = (uu * 2 * math.pi - math.pi)[None, :]
 # the crossed ribbons of the bodice: two diagonal mauve bands across the front, as in torso_relief
@@ -223,7 +228,7 @@ lateral = th_mine * 0.21; front = np.clip(np.cos(th_mine), 0, None)
 band = lambda d: smooth((0.055 - np.abs(d)) / 0.02)
 ribbons = (band((yy - BOW_Y) - 1.1 * lateral) + band((yy - BOW_Y) + 1.1 * lateral)) * smooth((0.20 - np.abs(lateral)) / 0.05)
 ribbons = np.clip(ribbons, 0, 1) * smooth((yy - Y(170)) / 0.05) * smooth((Y(112) - yy) / 0.05) * (front > 0.3)
-mauve = np.array([0.40, 0.16, 0.28], np.float32)
+mauve = zc("cockade", "stain")
 cloth = cloth * (1 - ribbons[..., None] * 0.92) + mauve * ribbons[..., None] * 0.92
 # a dark seam line down the centre back and under the bust
 seam = np.clip(1 - np.abs(th_mine - (-math.pi)) / 0.025, 0, 1) + np.clip(1 - np.abs(th_mine - math.pi) / 0.025, 0, 1)
@@ -245,7 +250,7 @@ for dec in DECALS:
 for tag in ("R", "L"):
     x0, y0, w, h = rects["sleeve_" + tag]
     # both sleeves: dark magenta stains with bits of the drape's wine; her right shoulder also wears the navy blot
-    cloth = stains(h, w, 1.2, 0.9, 31 if tag == "R" else 37, WHITE, MAGENTA, MAGENTA * 0.8, 0.28, cells_m=0.24, share2=0.07, stain2=WINE)
+    cloth = stains(h, w, 1.2, 0.9, 31 if tag == "R" else 37, SLEEVE_WHITE, MAGENTA, zc("sleeve_L", "deep"), 0.28, cells_m=0.24, share2=0.07, stain2=WINE)
     if tag == "R":
         vv_ = 1.0 - (np.arange(h) + 0.5) / h; uu_ = (np.arange(w) + 0.5) / w; VV, UU = np.meshgrid(vv_, uu_, indexing="ij")
         rag = value_noise(h, w, 4, 8, 53)
@@ -269,7 +274,7 @@ for i, dec in enumerate(sleeve_decals[1:6]):
 x0, y0, w, h = rects["overskirt"]
 vv = 1.0 - (np.arange(h) + 0.5) / h; yy = (Y(312) + vv * (Y(182) - Y(312)))[:, None]
 uu = (np.arange(w) + 0.5) / w; th_gen = (uu * 2 * math.pi)[None, :]
-base_drape = FLESH * 0.55 + WINE * 0.45                                        # the sprite's drape sits between the two
+base_drape = zc("drape_front", "lit") * 0.5 + zc("drape", "lit") * 0.5
 cloth = np.broadcast_to(base_drape, (h, w, 3)) * (0.98 + 0.04 * value_noise(h, w, 6, 30, 41))[..., None]
 # velvet darkening toward the hanging lower parts, and the front panels (away from the back) read darker still
 hang = smooth((Y(205) - yy) / 0.35) * np.ones((1, w))
