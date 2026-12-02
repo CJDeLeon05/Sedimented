@@ -6,3 +6,7 @@ model/*
 !model/bundle/
 model/bundle/*
 !model/bundle/sedimented
+
+# blender
+blender/renders/
+blender/*.blend1
