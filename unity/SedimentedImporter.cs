@@ -27,7 +27,9 @@ public static class SedimentedImporter
     public static void BuildAll()
     {
         string modelDir = Arg("-modelDir", @"C:\Users\chris\AppData\Roaming\r2modmanPlus-local\REPO\profiles\tv test\Sedimented\model");
-        string json = File.ReadAllText(Path.Combine(modelDir, "sedimented_model.json"));
+        string variant = Arg("-modelVariant", "");            // "" = the generator's model, "v2" = the Blender-stage model
+        string suffix = variant == "" ? "" : "_" + variant;
+        string json = File.ReadAllText(Path.Combine(modelDir, "sedimented_model" + suffix + ".json"));
         JModel m = JsonUtility.FromJson<JModel>(json);
         Debug.Log($"[Sedimented] model: {m.v.Length / 3} verts, {m.tri.Length / 3} tris, {m.bones.Length} bones");
 
@@ -35,17 +37,44 @@ public static class SedimentedImporter
 
         // ---- texture
         string texPath = AssetDir + "/sedimented_atlas.png";
-        File.Copy(Path.Combine(modelDir, "sedimented_atlas.png"), texPath, true);
+        File.Copy(Path.Combine(modelDir, "sedimented_atlas" + suffix + ".png"), texPath, true);
         AssetDatabase.ImportAsset(texPath, ImportAssetOptions.ForceUpdate);
         var ti = (TextureImporter)AssetImporter.GetAtPath(texPath);
         ti.maxTextureSize = 4096; ti.mipmapEnabled = true; ti.streamingMipmaps = false; ti.sRGBTexture = true; ti.textureCompression = TextureImporterCompression.CompressedHQ;
         ti.wrapMode = TextureWrapMode.Clamp; ti.filterMode = FilterMode.Bilinear;
         ti.SaveAndReimport();
         var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+        Texture2D normalTex = null;
+        string normalSrc = Path.Combine(modelDir, "normal" + suffix + ".png");
+        if (File.Exists(normalSrc))
+        {
+            string normalPath = AssetDir + "/sedimented_normal.png";
+            File.Copy(normalSrc, normalPath, true);
+            AssetDatabase.ImportAsset(normalPath, ImportAssetOptions.ForceUpdate);
+            var ni = (TextureImporter)AssetImporter.GetAtPath(normalPath);
+            ni.textureType = TextureImporterType.NormalMap; ni.maxTextureSize = 4096; ni.mipmapEnabled = true; ni.streamingMipmaps = false;
+            ni.SaveAndReimport();
+            normalTex = AssetDatabase.LoadAssetAtPath<Texture2D>(normalPath);
+            AssetImporter.GetAtPath(normalPath).assetBundleName = BundleName;
+        }
 
         // ---- material (Standard here; the plugin swaps in the game's own shader at runtime)
         var mat = new Material(Shader.Find("Standard")) { name = "Sedimented" };
         mat.mainTexture = tex; mat.SetFloat("_Glossiness", 0.15f); mat.SetFloat("_Metallic", 0f);
+        if (normalTex) { mat.EnableKeyword("_NORMALMAP"); mat.SetTexture("_BumpMap", normalTex); }
+        // the sheen mask (grey: 1 on the gold, a low base elsewhere); the plugin feeds it to the game shader's smoothness/metallic slots
+        string maskSrc = Path.Combine(modelDir, "mask" + suffix + ".png");
+        if (File.Exists(maskSrc))
+        {
+            string maskPath = AssetDir + "/sedimented_mask.png";
+            File.Copy(maskSrc, maskPath, true);
+            AssetDatabase.ImportAsset(maskPath, ImportAssetOptions.ForceUpdate);
+            var mi = (TextureImporter)AssetImporter.GetAtPath(maskPath);
+            mi.maxTextureSize = 2048; mi.mipmapEnabled = true; mi.streamingMipmaps = false; mi.sRGBTexture = false; mi.textureCompression = TextureImporterCompression.CompressedHQ;
+            mi.wrapMode = TextureWrapMode.Clamp; mi.filterMode = FilterMode.Bilinear;
+            mi.SaveAndReimport();
+            AssetImporter.GetAtPath(maskPath).assetBundleName = BundleName;
+        }
         AssetDatabase.CreateAsset(mat, AssetDir + "/Sedimented.mat");
 
         // ---- rig

@@ -381,7 +381,7 @@ _fb = np.array(fan_base, np.float32); _fup = unit(np.array(fan_up, np.float32));
 def _fanpt(u, r, nn): return _fb + _fup * u + _frt * r + FAN_NORMAL * nn           # (up the leaf, across it, out of its face)
 # the leaf (after FAN_SHIFT) spans n = -0.117..-0.090 and the hand lies at n = -0.05; the thumb leaves the palm's
 # side, passes under the pivot (no leaf there) and lies on the back face of the leaf
-thumb_pts = (_fanpt(-0.060, 0.040, -0.050), _fanpt(-0.035, 0.052, -0.100), _fanpt(0.035, 0.022, -0.140))
+thumb_pts = (_fanpt(-0.060, 0.040, -0.050), _fanpt(-0.028, 0.056, -0.100), _fanpt(0.075, 0.016, -0.142))   # longer: reaches further up the back of the leaf
 _pd = np.array(fan_base) - np.array(WR_R); _pd = unit(_pd - FAN_NORMAL * np.dot(_pd, FAN_NORMAL))   # along the leaf, not through it
 smooth_hand("R", HA_R, WR_R, _pd, FAN_NORMAL, (-0.045, -0.015, 0.015, 0.045), (0.21, 0.26, 0.25, 0.20), -FAN_NORMAL, "bone_sed", thumb=thumb_pts, curl_k=0.40)
 lap_dir = unit((0.18, -0.72, 0.68))

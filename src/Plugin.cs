@@ -24,6 +24,8 @@ namespace Sedimented
         internal static GameObject ModelPrefab;
         internal static Texture2D Atlas;
         internal static Texture2D NormalMap;
+        internal static Texture2D SheenMask;      // grey: 1 on the gold, 0.36 elsewhere (optional)
+        internal static ConfigEntry<float> GoldSheen;
         internal static Shader GameShader;
 
         // spawning
@@ -69,6 +71,7 @@ namespace Sedimented
             WalkSpeed = Config.Bind("Movement", "RoamSpeed", 1.4f, "Roaming speed.");
             ChaseSpeed = Config.Bind("Movement", "HuntSpeed2", 1.4f, "Hunting speed. Slow on purpose: you can walk away from her, which is what makes the stop-still rounds the real threat.");
             TouchDamage = Config.Bind("Movement", "TouchDamage", 35, "Damage when she reaches you during green light (0 = she only kills during blackouts).");
+            GoldSheen = Config.Bind("Look", "GoldSheen", 0.6f, "How much the gold patches catch the light (0 = matte like the rest, 1 = full sheen). Not a glow: nothing shows in the dark.");
             TeleportToPlayers = Config.Bind("Movement", "TeleportToPlayers", true, "Like Limbus: when nobody has been near her for a while she appears near a player, out of their sight.");
             TeleportAfter = Config.Bind("Movement", "TeleportAfterSeconds", 45f, "How long she must be alone before she teleports.");
             Range = Config.Bind("Game", "Range", 15f, "Metres. If you can hear her music you are in range (about one and a half rooms).");
@@ -98,6 +101,7 @@ namespace Sedimented
             ModelPrefab = bundle.LoadAsset<GameObject>("Assets/Sedimented/Sedimented.prefab");
             Atlas = bundle.LoadAsset<Texture2D>("Assets/Sedimented/sedimented_atlas.png");
             NormalMap = bundle.LoadAsset<Texture2D>("Assets/Sedimented/sedimented_normal.png");   // optional
+            SheenMask = bundle.LoadAsset<Texture2D>("Assets/Sedimented/sedimented_mask.png");     // optional
             if (ModelPrefab == null || Atlas == null) { Log.LogError("prefab or atlas missing from bundle; assets: " + string.Join(", ", bundle.GetAllAssetNames())); return; }
             StartCoroutine(Sounds.LoadAll(dir));
             StartCoroutine(WarmAtlas());
@@ -126,6 +130,7 @@ namespace Sedimented
                 if (!warmRt) warmRt = new RenderTexture(64, 64, 0);
                 Graphics.Blit(Atlas, warmRt);
                 if (NormalMap) Graphics.Blit(NormalMap, warmRt);
+                if (SheenMask) Graphics.Blit(SheenMask, warmRt);
             }
             if (ModelPrefab == null || !PreviewKey.Value.IsDown()) return;
             if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
@@ -170,8 +175,19 @@ namespace Sedimented
                 if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
                 if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.black);
                 if (m.HasProperty("_EmissionTexture")) m.SetTexture("_EmissionTexture", Texture2D.whiteTexture);   // the shader multiplies emission by this; empty = black, so the hurt flash never showed
-                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
-                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.25f);
+                float sheen = GoldSheen != null ? Mathf.Clamp01(GoldSheen.Value) : 0f;
+                if (SheenMask && sheen > 0f && m.HasProperty("_SmoothnessTexture"))
+                {
+                    // the mask is 1 on the gold and 0.36 elsewhere, so the gold alone gets the full values (a sheen under light, no glow)
+                    m.SetTexture("_SmoothnessTexture", SheenMask); if (m.HasProperty("_MetallicTexture")) m.SetTexture("_MetallicTexture", SheenMask);
+                    if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.25f + 0.55f * sheen);
+                    if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.6f * sheen);
+                }
+                else
+                {
+                    if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+                    if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.25f);
+                }
                 if (NormalMap && m.HasProperty("_NormalTexture")) { m.SetTexture("_NormalTexture", NormalMap); if (m.HasProperty("_NormalStrength")) m.SetFloat("_NormalStrength", 1f); }
                 else if (m.HasProperty("_NormalStrength")) m.SetFloat("_NormalStrength", 0f);
                 if (m.HasProperty("_TilingX")) m.SetFloat("_TilingX", 1f);

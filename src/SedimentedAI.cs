@@ -117,12 +117,18 @@ namespace Sedimented
         {
             hurtFlash = 1f;                                                            // every client: the emission flash
             if (voice && Sounds.Hurt) voice.PlayOneShot(Sounds.Hurt, Plugin.VoiceVolume.Value);
-            if ((state == State.Roam || state == State.Investigate) && SemiFunc.IsMasterClientOrSingleplayer()) { target = Nearest(Plugin.Range.Value * 2f); if (target) Set(State.Chase); }
+            if (CanBeWoken() && SemiFunc.IsMasterClientOrSingleplayer()) { target = Nearest(Plugin.Range.Value * 2f); if (target) Set(State.Chase); }
+        }
+        /// <summary>States she can be pulled into a chase from: roaming, checking a noise, or walking off to leave (unless the level is ending).</summary>
+        private bool CanBeWoken()
+        {
+            if (state == State.Roam || state == State.Investigate) return true;
+            return state == State.Despawn && enemy.EnemyParent && !enemy.EnemyParent.forceLeave;
         }
         private void OnTouched(PlayerAvatar p)
         {
             if (!SemiFunc.IsMasterClientOrSingleplayer() || !Alive(p)) return;
-            if (state == State.Roam || state == State.Investigate || (state == State.Chase && target != p))
+            if (CanBeWoken() || (state == State.Chase && target != p))
             {
                 target = p; lastSeen = p.transform.position; searching = false; lostTimer = 0f;
                 if (state != State.Chase) Set(State.Chase);
@@ -170,7 +176,7 @@ namespace Sedimented
         private void OnSeen(PlayerAvatar p)
         {
             if (!SemiFunc.IsMasterClientOrSingleplayer() || !Alive(p)) return;
-            if (state == State.Roam || (state == State.Chase && !target)) { target = p; Set(State.Chase); }
+            if (CanBeWoken() || (state == State.Chase && !target)) { target = p; lastSeen = p.transform.position; searching = false; lostTimer = 0f; Set(State.Chase); }
         }
 
         // ------------------------------------------------------------------ frame
@@ -186,7 +192,7 @@ namespace Sedimented
         {
             if (state == State.Dead) return;
             if (enemy.IsStunned() && state != State.Blackout) { Set(State.Stun); }
-            else if (enemy.CurrentState == EnemyState.Despawn && state != State.Blackout) { Set(State.Despawn); }
+            else if (enemy.CurrentState == EnemyState.Despawn && state != State.Blackout && !target) { Set(State.Despawn); }
 
             // keep her around while she has someone to hunt
             if (target && state != State.Despawn)
@@ -349,8 +355,15 @@ namespace Sedimented
                     break;
 
                 case State.Despawn:
-                    enemy.NavMeshAgent.Stop(0.3f);
-                    if (enemy.CurrentState != EnemyState.Despawn) Set(State.Roam);
+                    // the game wants her gone (spawn timer out, stuck, or the level ending): she walks off as if roaming
+                    // and vanishes once nobody can see her, like the Robe's own script did; she comes back later on her own
+                    if (Impulse()) { stateTimer = 0f; if (!PickRoamPoint()) destination = transform.position; }
+                    if (enemy.CurrentState != EnemyState.Despawn) { Set(State.Roam); break; }
+                    stateTimer += Time.deltaTime;
+                    if (stateTimer > 1.5f && (!AnyoneSeesHer(60f) || stateTimer > 25f)) { enemy.EnemyParent.Despawn(); break; }
+                    enemy.NavMeshAgent.OverrideAgent(Plugin.WalkSpeed.Value, enemy.NavMeshAgent.DefaultAcceleration, 0.2f);
+                    if (destination != Vector3.zero) enemy.NavMeshAgent.SetDestination(destination);
+                    if (Vector3.Distance(transform.position, destination) < 1.5f && !PickRoamPoint()) destination = transform.position;
                     break;
             }
         }

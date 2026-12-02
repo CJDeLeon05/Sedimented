@@ -364,5 +364,12 @@ ln = np.sqrt(nx * nx + ny * ny + nz * nz); nrm = np.stack([nx / ln, ny / ln, nz 
 Image.fromarray((np.clip(nrm * 0.5 + 0.5, 0, 1) * 255).astype(np.uint8)).save(os.path.join(MODEL_DIR, "normal_v2.png"))
 out = Image.fromarray((np.clip(atlas, 0, 1) * 255).astype(np.uint8))
 out.save(os.path.join(MODEL_DIR, "sedimented_atlas_v2.png"))
+# sheen mask: 1 on the gold (patches, forehead, ring, rosette), a low base everywhere else; the plugin scales it
+_R, _G, _B = atlas[..., 0], atlas[..., 1], atlas[..., 2]; _gr = _G / np.maximum(_R, 1e-3)
+_gold = (_R > 0.55) & (_G > 0.40) & (_R - _B > 0.28) & (_gr > 0.62) & (_gr < 0.95) & (_B < 0.6)
+_mask = np.where(_gold, 1.0, 0.36).astype(np.float32)
+_mask = np.asarray(Image.fromarray((_mask * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.0)))
+Image.fromarray(_mask).resize((2048, 2048), Image.BILINEAR).convert("RGBA").save(os.path.join(MODEL_DIR, "mask_v2.png"))
+print("wrote mask_v2.png (gold share %.3f)" % _gold.mean())
 out.resize((1024, 1024), Image.LANCZOS).save(os.path.join(MODEL_DIR, "atlas_v2_small.png"))
 print("wrote sedimented_atlas_v2.png")
