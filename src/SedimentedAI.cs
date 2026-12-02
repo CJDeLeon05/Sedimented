@@ -142,6 +142,12 @@ namespace Sedimented
             Set(State.Dead);
             if (music) music.Stop();
             if (voice && Sounds.Death) voice.PlayOneShot(Sounds.Death, Plugin.VoiceVolume.Value);
+            if (GameDirector.instance && enemy.CenterTransform)
+            {
+                GameDirector.instance.CameraShake.ShakeDistance(5f, 3f, 10f, enemy.CenterTransform.position, 0.5f);
+                GameDirector.instance.CameraImpact.ShakeDistance(5f, 3f, 10f, enemy.CenterTransform.position, 0.05f);
+            }
+            if (SemiFunc.IsMasterClientOrSingleplayer()) enemy.EnemyParent.Despawn();   // the part the Robe's own script used to do
         }
         private void OnSeen(PlayerAvatar p)
         {
