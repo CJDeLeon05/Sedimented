@@ -118,9 +118,11 @@ namespace Sedimented
             }
             inRangeFor = nearest ? inRangeFor + Time.deltaTime : 0f;
 
-            // her game runs off proximity alone: hunting or just roaming, once someone has been in range a few seconds
-            if ((state == State.Roam || state == State.Chase || state == State.Attack) && inRangeFor >= Plugin.ShhGrace.Value) shhTimer -= Time.deltaTime;
-            if ((state == State.Roam || state == State.Chase) && shhTimer <= 0f && nearest) { Set(State.Shh); return; }
+            // her game runs while she roams or hunts, but only once someone in range can actually see her
+            // (a 360-degree line of sight from her, no facing involved) and has been in range a few seconds
+            bool visible = nearest && AnyoneSeesHer(range);
+            if ((state == State.Roam || state == State.Chase || state == State.Attack) && inRangeFor >= Plugin.ShhGrace.Value && visible) shhTimer -= Time.deltaTime;
+            if ((state == State.Roam || state == State.Chase) && shhTimer <= 0f && visible) { Set(State.Shh); return; }
 
             switch (state)
             {
@@ -322,6 +324,13 @@ namespace Sedimented
                 if (d < bestD) { bestD = d; best = p; }
             }
             return best;
+        }
+
+        private bool AnyoneSeesHer(float range)
+        {
+            foreach (PlayerAvatar p in SemiFunc.PlayerGetList())
+                if (Alive(p) && Vector3.Distance(p.transform.position, transform.position) <= range && CanSee(p)) return true;
+            return false;
         }
 
         private bool CanSee(PlayerAvatar p)
