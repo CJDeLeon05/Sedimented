@@ -4,5 +4,5 @@
 
 ## Credits
 
-- The Sedimented, her sprites and her music belong to [Project Moon](https://limbuscompany.com) (Limbus Company, Canto X).
+- The Sedimented and her music belong to [Project Moon](https://limbuscompany.com) (Limbus Company, Canto X).
 - The drawing above is fan art. If it is yours, say so and you will be credited here.
