@@ -127,9 +127,7 @@ namespace Sedimented
                 {
                     s.Caught(user.photonView.ViewID); continue;
                 }
-                if (Vector3.Distance(s.transform.position, at) > Plugin.Range.Value * 1.3f) continue;
-                if (Alive(user) && s.CanSee(user)) s.OnTouched(user);          // she saw who did it
-                else s.OnNoise(at);                                               // she heard it
+                // outside a round her hearing is the game's own noise system (guns, explosions), like every other enemy
             }
         }
 
