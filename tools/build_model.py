@@ -773,6 +773,7 @@ for tag, el, wr, bn in (("R", EL_R, WR_R, LA_R), ("L", EL_L, WR_L, LA_L)):
         return 0.20 * (1 - PINCH[tag] * upness)
     ring_pts = [c + u * (_rimr(a) * math.cos(a)) + v * (_rimr(a) * math.sin(a)) for a in angs]
     radii = [0.007 + 0.009 * abs(math.sin(9 * a)) for a in angs]
+    ring_pts.append(ring_pts[0]); radii.append(radii[0])                 # close the loop: no missing bead at the seam
     parts.append(polytube(f"CuffLace_{tag}", ring_pts, radii, 8, single(bn), "lace_purple", up_hint=ax, closed=True))
 
 # ----------------------------------------------------------------------------- hands: palm + five long pointed fingers

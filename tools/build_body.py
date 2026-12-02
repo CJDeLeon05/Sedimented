@@ -65,6 +65,11 @@ def bent_axis(A, B, droop, n=9):
     return [A + (B - A) * t + droop * float(smooth(t)) ** 2 for t in np.linspace(0, 1, n)]
 
 NECK_A = np.array([0, 2.02, 0.06], np.float32); NECK_B = np.array([0, 2.30, 0.06], np.float32)
+# the hanging cuff: a small sag plus a TILTED rim cut, so the top of the opening stays at the wrist and the
+# bottom hangs on past it (the hand leaves through the top of the opening, as in the sprite)
+SAG = {"R": (0.0, 0.0, 0.0), "L": (-0.02, -0.05, 0.03)}
+CUT_TILT = {"R": 0.0, "L": 0.9}
+def cut_normal(tag, ax): return unit(ax + np.array([0, CUT_TILT[tag], 0], np.float32))
 ARMS = {"R": (np.array(SH_R, np.float32), np.array(EL_R, np.float32), np.array(WR_R, np.float32), UA_R, LA_R, HA_R),
         "L": (np.array(SH_L, np.float32), np.array(EL_L, np.float32), np.array(WR_L, np.float32), UA_L, LA_L, HA_L)}
 
@@ -86,13 +91,14 @@ def body_fields(X, Y_, Z):
         pts = [SH + (EL - SH) * t for t, _ in puff]; rad = [r for _, r in puff]
         f["upper_" + tag] = sd_cone_chain(X, Y_, Z, pts, rad)
         end = EL + (WR - EL) * 0.97
-        axis = bent_axis(EL, end, DROOP[tag])
-        ts = np.linspace(0, 1, len(axis)); rad = np.interp(ts, [t for t, _ in fore], [r for _, r in fore])
-        outer = sd_cone_chain(X, Y_, Z, axis, list(rad)); inner = sd_cone_chain(X, Y_, Z, axis[1:], list(rad[1:] - 0.012))
+        far = end + (end - EL) * 0.35                                          # the cone runs on past the cut so the tilted rim has cloth to cut
+        axis = bent_axis(EL, far, SAG[tag])
+        ts = np.linspace(0, 1, len(axis)); rad = np.interp(ts * 1.35, [t for t, _ in fore], [r for _, r in fore])
+        outer = sd_cone_chain(X, Y_, Z, axis, list(rad)); inner = sd_cone_chain(X, Y_, Z, axis[1:], list(rad[1:] - 0.014))
         cone = np.maximum(outer, -inner)
-        ax = (end - EL) / np.linalg.norm(end - EL)
-        along = (X - EL[0]) * ax[0] + (Y_ - EL[1]) * ax[1] + (Z - EL[2]) * ax[2]
-        f["fore_" + tag] = np.maximum(cone, along - np.linalg.norm(end - EL)).astype(np.float32)
+        ax = (end - EL) / np.linalg.norm(end - EL); nc = cut_normal(tag, ax)
+        along = (X - end[0]) * nc[0] + (Y_ - end[1]) * nc[1] + (Z - end[2]) * nc[2]
+        f["fore_" + tag] = np.maximum(cone, along).astype(np.float32)
     d = smin(f["skirt"], f["torso"], 0.04); d = smin(d, f["neck"], 0.03)
     for tag in ("R", "L"):
         d = smin(d, f["upper_" + tag], 0.035); d = np.minimum(d, f["fore_" + tag])
@@ -250,7 +256,7 @@ def finger(tag, k, base, d, L, bone_parent, side_curl):
     d = unit(d); mid = base + d * (L * 0.55); d2 = unit(d + side_curl * 0.55); tip = mid + d2 * (L * 0.45)
     jname = f"Finger_{tag}{k}"; FINGER_BONES.append((jname, bone_parent, tuple(map(float, mid))))
     hand_parts.append(polytube(f"{jname}_a", [base, base + d * (L * 0.2), mid], [0.015, 0.016, 0.012], 7, single(bone_parent), "bone"))
-    hand_parts.append(polytube(f"{jname}_b", [mid - d2 * 0.012, mid + d2 * (L * 0.2), tip], [0.012, 0.010, 0.002], 7, single(jname), "bone"))
+    hand_parts.append(polytube(f"{jname}_b", [mid, mid + d2 * (L * 0.2), tip], [0.012, 0.010, 0.002], 7, single(jname), "bone"))
 def jointed_hand(tag, bone_name, wrist, palm_dir, palm_normal, spread, lengths, curl_dir, colour="bone"):
     wrist = np.array(wrist, np.float32); palm_dir = unit(palm_dir); palm_normal = unit(palm_normal)
     palm_end = wrist + palm_dir * 0.12
@@ -266,14 +272,23 @@ for p in parts:
 # cuff lace: a ring just inside the cone's rim, thick enough to overlap it
 lace_parts = []
 for tag, (SH, EL, WR, ua, la, ha) in ARMS.items():
-    end = EL + (WR - EL) * 0.97; axis = bent_axis(EL, end, DROOP[tag]); ax = unit(end - EL)
-    c = np.array(axis[-1]) - ax * 0.004                                # right on the rim
-    r_rim = fore[-1][1] - 0.006                                          # centred in the cone's wall thickness
-    u0 = unit(np.cross(ax, (0, 1, 0))); v0 = np.cross(ax, u0)
+    end = EL + (WR - EL) * 0.97; ax = unit(end - EL); nc = cut_normal(tag, ax)
+    # the ring is traced on the cone's real rim: the field's zero crossing in the (tilted) cut plane through the wrist end
+    c = np.array(end) - nc * 0.006
+    u0 = unit(np.cross(nc, (0, 1, 0))); v0 = np.cross(nc, u0)
     angs = np.linspace(0, 2 * math.pi, 72, endpoint=False)
-    ring = [c + u0 * (r_rim * math.cos(a)) + v0 * (r_rim * math.sin(a)) for a in angs]
+    ring = []
+    for a in angs:
+        dirv = u0 * math.cos(a) + v0 * math.sin(a)
+        rs = np.linspace(0.02, 0.36, 171)
+        pts = c[None, :] + rs[:, None] * dirv[None, :]
+        fld = body_fields(pts[:, 0], pts[:, 1], pts[:, 2])[1]["fore_" + tag]
+        hit = np.where(fld <= 0)[0]
+        r_edge = rs[hit].max() if len(hit) else fore[-1][1]           # outermost point still inside the wall
+        ring.append(c + dirv * (r_edge - 0.005))
     radii = [0.013 + 0.010 * abs(math.sin(9 * a)) for a in angs]
-    lace_parts.append(polytube(f"CuffLace_{tag}", ring, radii, 8, single(la), "lace_purple", up_hint=ax, closed=True))
+    ring.append(ring[0]); radii.append(radii[0])                        # close the loop: no missing bead at the seam
+    lace_parts.append(polytube(f"CuffLace_{tag}", ring, radii, 8, single(la), "lace_purple", up_hint=nc, closed=True))
 keep = [p for p in parts if p.solid is not None and not p.name.startswith(("Palm_", "Finger_", "Thumb_", "Forearm_", "CuffLace_"))]
 keep += [p for p in parts if p.name.startswith("Forearm_") or p.name == "Face"]
 
