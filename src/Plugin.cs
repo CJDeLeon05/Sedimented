@@ -240,22 +240,7 @@ namespace Sedimented
             // the swipe crossfades over the idle motion: in over 0.12 s, out over the last 0.3 s
             float at = attackTime; float w = 0f;
             if (at >= 0f && at <= SwipeLength) w = Smooth(at / 0.12f) * Smooth((SwipeLength - at) / 0.3f);
-            // stun: slump in over 0.4 s, straighten up over 1 s
-            slump = Mathf.MoveTowards(slump, stunned ? 1f : 0f, Time.deltaTime * (stunned ? 2.5f : 1f));
-            if (slump > 0.001f)
-            {
-                float s = Smooth(slump);
-                Blend(hips, Vector3.zero, new Vector3(6f, 0f, 8f), s);
-                Blend(spine, Vector3.zero, new Vector3(28f, 0f, -6f), s);
-                Blend(chest, Vector3.zero, new Vector3(30f, 0f, 0f), s);
-                Blend(head, Vector3.zero, new Vector3(40f, -15f, 10f), s);
-                Blend(upperR, Vector3.zero, new Vector3(-20f, 0f, -70f), s);     // the fan arm drops to her side
-                Blend(lowerR, Vector3.zero, new Vector3(140f, 0f, 0f), s);
-                Blend(handR, Vector3.zero, new Vector3(30f, 0f, 0f), s);
-                Blend(upperL, Vector3.zero, new Vector3(0f, 0f, 10f), s);
-                Rot(skirt1, 0f, 0f, 0f); Rot(skirt2, 0f, 0f, 0f); Rot(skirt3, 0f, 0f, 0f);
-                if (slump > 0.98f) return;
-            }
+
             Blend(hips, new Vector3(0f, 0f, sway * 2.5f), Sample(at, k => k.hips), w);
             Rot(skirt1, 0f, 0f, -sway * 1.5f);
             Rot(skirt2, 0f, 0f, -Mathf.Sin(t * 1.1f - 0.5f) * 1.5f);
@@ -274,6 +259,23 @@ namespace Sedimented
             Rot(rib2, Mathf.Sin(t * 2.3f - 0.7f) * 8f, 0f, Mathf.Sin(t * 1.9f - 0.6f) * 7f);
             Rot(upperL, 0f, 0f, breathe * 1.5f);
             Rot(lowerL, Mathf.Sin(t * 0.8f) * 2f, 0f, 0f);
+            // stun: the slump is laid over whatever the idle and swipe produced, in over 0.4 s and back up over 1 s
+            slump = Mathf.MoveTowards(slump, stunned ? 1f : 0f, Time.deltaTime * (stunned ? 2.5f : 1f));
+            if (slump > 0.001f)
+            {
+                float s = Smooth(slump);
+                Over(hips, new Vector3(6f, 0f, 8f), s);
+                Over(spine, new Vector3(28f, 0f, -6f), s);
+                Over(chest, new Vector3(30f, 0f, 0f), s);
+                Over(head, new Vector3(40f, -15f, 10f), s);
+                Over(upperR, new Vector3(-20f, 0f, -70f), s);     // the fan arm drops to her side
+                Over(lowerR, new Vector3(140f, 0f, 0f), s);
+                Over(handR, new Vector3(30f, 0f, 0f), s);
+                Over(upperL, new Vector3(0f, 0f, 10f), s);
+                Over(skirt1, Vector3.zero, s); Over(skirt2, Vector3.zero, s); Over(skirt3, Vector3.zero, s);
+            }
         }
+
+        private static void Over(Transform b, Vector3 pose, float w) { if (b != null) b.localRotation = Quaternion.Slerp(b.localRotation, Quaternion.Euler(pose), w); }
     }
 }
