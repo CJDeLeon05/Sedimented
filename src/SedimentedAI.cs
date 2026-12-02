@@ -33,6 +33,8 @@ namespace Sedimented
         private Vector3 destination;
         private PlayerAvatar target;
         private float lostTimer;
+        private Vector3 lastSeen;              // where she last had line of sight to her target
+        private bool searching;
         private float hitCooldown;
         private float musicFade;
         private readonly HashSet<int> roundPlayers = new HashSet<int>();   // view ids of players in the current round
@@ -81,7 +83,7 @@ namespace Sedimented
         private void OnSeen(PlayerAvatar p)
         {
             if (!SemiFunc.IsMasterClientOrSingleplayer() || !Alive(p)) return;
-            if (state == State.Roam) { target = p; Set(State.Chase); }
+            if (state == State.Roam || (state == State.Chase && !target)) { target = p; Set(State.Chase); }
         }
 
         // ------------------------------------------------------------------ frame
@@ -116,6 +118,10 @@ namespace Sedimented
             }
             inRangeFor = nearest ? inRangeFor + Time.deltaTime : 0f;
 
+            // her game runs off proximity alone: hunting or just roaming, once someone has been in range a few seconds
+            if ((state == State.Roam || state == State.Chase || state == State.Attack) && inRangeFor >= Plugin.ShhGrace.Value) shhTimer -= Time.deltaTime;
+            if ((state == State.Roam || state == State.Chase) && shhTimer <= 0f && nearest) { Set(State.Shh); return; }
+
             switch (state)
             {
                 case State.Spawn:
@@ -129,15 +135,26 @@ namespace Sedimented
                     if (destination != Vector3.zero) enemy.NavMeshAgent.SetDestination(destination);
                     if (enemy.Rigidbody.notMovingTimer > 1f) stateTimer -= Time.deltaTime * 3f;
                     if ((stateTimer -= Time.deltaTime) <= 0f || Vector3.Distance(transform.position, destination) < 1.5f) { impulse = true; }
-                    if (nearest) { target = nearest; Set(State.Chase); }
                     break;
 
                 case State.Chase:
-                    if (Impulse()) lostTimer = 0f;
-                    if (!Alive(target)) { target = Nearest(range * 1.5f); if (!target) { Set(State.Roam); break; } }
+                    if (Impulse()) { lostTimer = 0f; searching = false; if (target) lastSeen = target.transform.position; }
+                    if (!Alive(target)) { target = null; Set(State.Roam); break; }
                     float dist = Vector3.Distance(transform.position, target.transform.position);
-                    if (dist > range * 1.5f) { lostTimer += Time.deltaTime; if (lostTimer > 10f) { target = null; Set(State.Roam); break; } }
-                    else lostTimer = 0f;
+                    // regular sight: she tracks you while she can see you, walks to where she last saw you when she can't
+                    if (CanSee(target)) { lastSeen = target.transform.position; lostTimer = 0f; searching = false; }
+                    else
+                    {
+                        lostTimer += Time.deltaTime;
+                        bool there = Vector3.Distance(transform.position, lastSeen) < 1.5f;
+                        if (there && !searching) { searching = true; stateTimer = 4f; }
+                        if (searching && (stateTimer -= Time.deltaTime) <= 0f) { target = null; Set(State.Roam); break; }
+                        if (lostTimer > 12f) { target = null; Set(State.Roam); break; }
+                        if (searching) { enemy.NavMeshAgent.Stop(0.3f); break; }
+                        enemy.NavMeshAgent.OverrideAgent(Plugin.ChaseSpeed.Value, enemy.NavMeshAgent.DefaultAcceleration, 0.2f);
+                        enemy.NavMeshAgent.SetDestination(lastSeen);
+                        break;
+                    }
                     hitCooldown -= Time.deltaTime;
                     if (dist < AttackRange)
                     {
@@ -150,9 +167,6 @@ namespace Sedimented
                         enemy.NavMeshAgent.OverrideAgent(Plugin.ChaseSpeed.Value, enemy.NavMeshAgent.DefaultAcceleration, 0.2f);
                         enemy.NavMeshAgent.SetDestination(target.transform.position);
                     }
-                    // the game: only once someone has been in range for a few seconds
-                    if (inRangeFor >= Plugin.ShhGrace.Value) shhTimer -= Time.deltaTime;
-                    if (shhTimer <= 0f && nearest) Set(State.Shh);
                     break;
 
                 case State.Attack:
@@ -253,7 +267,7 @@ namespace Sedimented
         private void MusicLogic()
         {
             if (!music) return;
-            bool hunting = state == State.Chase || state == State.Attack || state == State.Resume;
+            bool hunting = state == State.Roam || state == State.Chase || state == State.Attack || state == State.Resume;
             float want = hunting ? Plugin.MusicVolume.Value * 0.8f : 0f;          // a touch under the configured level
             bool cut = state == State.Shh || state == State.Blackout;             // red light: dead silence
             musicFade = cut ? 0f : Mathf.MoveTowards(musicFade, want, Time.deltaTime * 0.8f);
@@ -308,6 +322,15 @@ namespace Sedimented
                 if (d < bestD) { bestD = d; best = p; }
             }
             return best;
+        }
+
+        private bool CanSee(PlayerAvatar p)
+        {
+            if (!p) return false;
+            Vector3 eye = headBone ? headBone.position : transform.position + Vector3.up * 2.3f;
+            Vector3 to = p.transform.position + Vector3.up * 1.2f;
+            if (Vector3.Distance(eye, to) > Plugin.Range.Value * 1.6f) return false;
+            return !Physics.Linecast(eye, to, enemy.VisionMask, QueryTriggerInteraction.Ignore);
         }
 
         private bool PickRoamPoint()
