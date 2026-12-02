@@ -113,25 +113,19 @@ namespace Sedimented
             RenderTexture.ReleaseTemporary(rt);
         }
 
-        private int warmedLevel = -1;
-        private float warmLeft;
         private RenderTexture warmRt;
 
         private void Update()
         {
             Blackout.Tick();
-            // each new level: draw the atlas off-screen for a few seconds so its full mip chain is on the GPU before she is seen
-            if (Atlas && LevelGenerator.Instance)
+            // keep the atlas and normal map resident on the GPU: a 64x64 off-screen blit every frame costs nothing,
+            // and without it she can show up as a bare white shape for a few seconds after spawning while the
+            // 4096x4096 textures are (re)uploaded
+            if (Atlas)
             {
-                int id = LevelGenerator.Instance.GetInstanceID();
-                if (id != warmedLevel) { warmedLevel = id; warmLeft = 4f; }
-                if (warmLeft > 0f)
-                {
-                    warmLeft -= Time.deltaTime;
-                    if (!warmRt) warmRt = new RenderTexture(64, 64, 0);
-                    Graphics.Blit(Atlas, warmRt);
-                    if (warmLeft <= 0f) { warmRt.Release(); Destroy(warmRt); warmRt = null; }
-                }
+                if (!warmRt) warmRt = new RenderTexture(64, 64, 0);
+                Graphics.Blit(Atlas, warmRt);
+                if (NormalMap) Graphics.Blit(NormalMap, warmRt);
             }
             if (ModelPrefab == null || !PreviewKey.Value.IsDown()) return;
             if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))

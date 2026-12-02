@@ -106,8 +106,11 @@ namespace Sedimented
                 string bones = "";
                 foreach (string n in new[] { "Hand_R", "Fan", "Hand_L", "Head" })
                     foreach (Transform t in model.GetComponentsInChildren<Transform>(true)) if (t.name == n) { bones += n + "=" + (t.position - model.position).ToString("0.00") + " "; break; }
+                Texture2D atlas = Plugin.Atlas;
+                string texState = atlas ? ("atlas " + atlas.width + " mips=" + atlas.mipmapCount + " loadedMip=" + atlas.loadedMipmapLevel + " desiredMip=" + atlas.desiredMipmapLevel + " streaming=" + atlas.streamingMipmaps) : "atlas DEAD";
+                texState += " | streamingActive=" + QualitySettings.streamingMipmapsActive + " streamingCount=" + Texture.streamingTextureCount + " texMem=" + (Texture.currentTextureMemory / 1048576UL) + "/" + (Texture.totalTextureMemory / 1048576UL) + "MB";
                 Plugin.Log.LogInfo("spawn+" + (0.5f + 3f * i) + "s: renderer " + (smr ? (smr.enabled ? "on" : "OFF") + " visible=" + smr.isVisible + " bounds=" + smr.bounds.size.ToString("0.0") + " mat=" + (smr.sharedMaterial ? smr.sharedMaterial.shader.name : "none") + " tex=" + (smr.sharedMaterial && smr.sharedMaterial.HasProperty("_BaseTexture") && smr.sharedMaterial.GetTexture("_BaseTexture") ? "ok" : "NONE") : "none")
-                    + " scale=" + model.lossyScale.ToString("0.00") + " " + bones);
+                    + " scale=" + model.lossyScale.ToString("0.00") + " " + bones + "| " + texState);
             }
         }
         private void OnHurt()
