@@ -94,7 +94,22 @@ namespace Sedimented
 
         private void OnDisable() { All.Remove(this); if (music) music.Stop(); if (state == State.Blackout) Blackout.End(); }
 
-        private void OnSpawn() { Set(State.Roam); }
+        private void OnSpawn() { Set(State.Roam); StartCoroutine(SpawnDiagnostics()); }
+        /// <summary>Logs where the fan arm's bones and the renderer are shortly after spawn and again later, to catch parts that arrive late.</summary>
+        private System.Collections.IEnumerator SpawnDiagnostics()
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                yield return new WaitForSeconds(i == 0 ? 0.5f : 3f);
+                if (!model) yield break;
+                var smr = model.GetComponentInChildren<SkinnedMeshRenderer>();
+                string bones = "";
+                foreach (string n in new[] { "Hand_R", "Fan", "Hand_L", "Head" })
+                    foreach (Transform t in model.GetComponentsInChildren<Transform>(true)) if (t.name == n) { bones += n + "=" + (t.position - model.position).ToString("0.00") + " "; break; }
+                Plugin.Log.LogInfo("spawn+" + (0.5f + 3f * i) + "s: renderer " + (smr ? (smr.enabled ? "on" : "OFF") + " visible=" + smr.isVisible + " bounds=" + smr.bounds.size.ToString("0.0") + " mat=" + (smr.sharedMaterial ? smr.sharedMaterial.shader.name : "none") + " tex=" + (smr.sharedMaterial && smr.sharedMaterial.HasProperty("_BaseTexture") && smr.sharedMaterial.GetTexture("_BaseTexture") ? "ok" : "NONE") : "none")
+                    + " scale=" + model.lossyScale.ToString("0.00") + " " + bones);
+            }
+        }
         private void OnHurt()
         {
             hurtFlash = 1f;                                                            // every client: the emission flash

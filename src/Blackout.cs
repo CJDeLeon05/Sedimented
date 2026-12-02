@@ -110,9 +110,11 @@ namespace Sedimented
             sinceStart += dt;
             PlayerAvatar me = PlayerAvatar.instance;
             if (!me || me.deadSet || me.isTumbling || !owner) return;
-            if (sinceStart < Plugin.SettleSeconds.Value) { startPos = me.transform.position; return; }   // you may still finish your step after the lights go out
-            Vector3 d3 = me.transform.position - startPos; d3.y *= 0.5f;
-            if (d3.magnitude > Plugin.MoveThreshold.Value) { reported = true; owner.ReportMoved(); }
+            if (sinceStart < Plugin.SettleSeconds.Value) return;                       // you may still finish your step after the lights go out
+            // it is your own input that gives you away, not being shoved: movement keys, jump, or the tumble key
+            bool moving = Mathf.Abs(SemiFunc.InputMovementX()) > 0.15f || Mathf.Abs(SemiFunc.InputMovementY()) > 0.15f
+                          || SemiFunc.InputDown(InputKey.Jump) || SemiFunc.InputDown(InputKey.Tumble);
+            if (moving) { reported = true; owner.ReportMoved(); }
         }
 
         private static void DimLights(Vector3 at)

@@ -76,7 +76,7 @@ namespace Sedimented
             ShhMax = Config.Bind("Game", "ShhGapMax2", 15f, "Longest time between rounds (seconds).");
             BlackoutMin = Config.Bind("Game", "BlackoutMin", 4f, "Shortest blackout (seconds).");
             BlackoutMax = Config.Bind("Game", "BlackoutMax", 6.5f, "Longest blackout (seconds).");
-            MoveThreshold = Config.Bind("Game", "MoveThreshold", 0.12f, "How far (metres) you may drift during a blackout before you count as moving. Looking around is always safe.");
+            MoveThreshold = Config.Bind("Game", "MoveThreshold", 0.12f, "(unused since movement is read from your input, not your position)");
             InstantKill = Config.Bind("Game", "InstantKill", true, "Moving during the blackout kills outright.");
             CaughtDamage = Config.Bind("Game", "CaughtDamage", 100, "Damage instead, when InstantKill is off.");
             FreezeOthers = Config.Bind("Game", "FreezeOtherEnemies", true, "The blackout also freezes every other enemy within her range, so standing still is genuinely safe.");
