@@ -178,14 +178,14 @@ uu = (np.arange(w) + 0.5) / w; th_gen = (uu * 2 * math.pi)[None, :]             
 f = smooth((Y(183) - yy) / (Y(183) - Y(300)))
 # the black lines sit in the creases the geometry has: same angles, a stroke that widens lower down
 stroke = np.clip(crease_field(th_gen) * 1.3 - 0.35, 0, 1) * smooth((Y(238) - yy) / 0.22) * np.ones((1, w))
-stroke *= (yy > Y(332)).astype(np.float32)
+stroke *= (yy > Y(330)).astype(np.float32)
 # the pleated bands: a dark line along each stitched ridge, and shadow in every pleat's trough
-for yedge in (Y(332), Y(301)):
+for yedge in (Y(330), Y(300)):
     stroke = np.maximum(stroke, np.clip(1 - np.abs(yy - yedge) / 0.010, 0, 1))
 tri = lambda k, ph: 2 * np.abs((((k * th_gen + ph) / (2 * math.pi)) % 1.0) - 0.5)        # 0 at the trough, 1 at the crest
-band1 = ((yy < Y(302)) & (yy > Y(331))).astype(np.float32); band2 = ((yy < Y(333)) & (yy > Y(369))).astype(np.float32)
-pleat_shadow = band1 * np.clip(1 - tri(22, 1.2) / 0.18, 0, 1) + band2 * np.clip(1 - tri(28, 0.3) / 0.18, 0, 1)
-facet = band2 * (((28 * th_gen + 0.3) / (2 * math.pi)) % 1.0 < 0.5) * 0.35 + band1 * (((22 * th_gen + 1.2) / (2 * math.pi)) % 1.0 < 0.5) * 0.3
+band1 = ((yy < Y(300)) & (yy > Y(330))).astype(np.float32); band2 = ((yy < Y(330)) & (yy > Y(375))).astype(np.float32)
+pleat_shadow = band1 * np.clip(1 - tri(16, 1.2) / 0.18, 0, 1) + band2 * np.clip(1 - tri(20, 0.3) / 0.18, 0, 1)
+facet = band2 * (((20 * th_gen + 0.3) / (2 * math.pi)) % 1.0 < 0.5) * 0.35 + band1 * (((16 * th_gen + 1.2) / (2 * math.pi)) % 1.0 < 0.5) * 0.3
 stroke = np.maximum(stroke, np.maximum(pleat_shadow * 0.85, facet))
 # bustle gathers at the back: a few vertical strokes fading toward the sides
 back = np.clip(np.cos(th_gen), 0, None) ** 2
@@ -194,7 +194,7 @@ stroke = np.maximum(stroke, gather)
 dark = np.array([0.06, 0.03, 0.06], np.float32)
 cloth = cloth * (1 - stroke[..., None] * 0.92) + dark * stroke[..., None] * 0.92
 rect_fill("skirt", cloth)
-height_fill("skirt", -stroke * 1.0 + 0.5 * (band1 * tri(22, 1.2) + band2 * tri(28, 0.3)))
+height_fill("skirt", -stroke * 1.0 + 0.5 * (band1 * tri(16, 1.2) + band2 * tri(20, 0.3)))
 
 # decals on the skirt: from each sprite, mapped by where the patch sits on the body
 def skirt_u(theta_mine): return (theta_mine + math.pi) / (2 * math.pi)   # my theta: 0 = front, +pi/2 = her right

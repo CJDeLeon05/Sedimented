@@ -39,13 +39,13 @@ def skirt_relief_v2(th, yy, r):
     f = smooth((Y(183) - yy) / (Y(183) - Y(300)))
     base = skirt_relief(th, yy, r) - 0.018 * f * np.cos(18 * th + 0.3)          # drop the even 18-fold ripple
     lumps = 0.030 * f * (np.sin(5.0 * th + 1.1) + 0.6 * np.sin(9.0 * th + 2.3 + 3.0 * yy) + 0.45 * np.sin(14.0 * th - 1.7 * yy + 0.4))
-    creases = -0.048 * crease_field(th) * smooth((Y(235) - yy) / 0.25) * smooth((yy - Y(332)) / 0.03)   # grooves from below the drape to the flounce
+    creases = -0.048 * crease_field(th) * smooth((Y(235) - yy) / 0.25) * smooth((yy - Y(330)) / 0.03)   # grooves from below the drape to the flounce
     # the hem is pleated: a small frill (rows 300-332) and the main pleated flounce (332-368), both as sharp
     # triangle-wave pleats around the skirt, each band stitched on under a ridge
     tri = lambda k, ph: 2 * np.abs((((k * th + ph) / (2 * math.pi)) % 1.0) - 0.5) - 0.5     # -0.5..0.5, sharp
     # the frills are separate thin sheets (see frill_field); the solid skirt only carries their stitch ridges
     pleats = 0
-    ridge = 0.010 * np.exp(-((yy - Y(332)) / 0.010) ** 2) + 0.008 * np.exp(-((yy - Y(301)) / 0.010) ** 2)
+    ridge = 0.010 * np.exp(-((yy - Y(330)) / 0.010) ** 2) + 0.008 * np.exp(-((yy - Y(300)) / 0.010) ** 2)
     under_drape = smooth((yy - Y(252)) / 0.03)                                   # the drape covers the skirt above its hem
     return (base + lumps) * (1 - 0.85 * under_drape) + pleats + ridge + creases
 
@@ -73,7 +73,7 @@ def frill_field(X, Y_, Z, y_top, y_bot, k, phase, amp, flare, thickness=0.014, w
     R0 = 1.0 / np.sqrt((sn / max(a, 1e-3)) ** 2 + (cs / np.maximum(b, 1e-3)) ** 2) + 0.004      # just outside the skirt at the stitch
     t = np.clip((y_top - Y_) / max(1e-6, (y_top - y_bot)), 0, 1)                                  # 0 at the stitch, 1 at the hem
     tri = 2 * np.abs((((k * th + phase) / (2 * np.pi)) % 1.0) - 0.5) - 0.5                       # -0.5..0.5 sharp pleats
-    spread = t ** 1.35
+    spread = t ** 1.1                                                                            # an almost straight cone
     R = R0 + flare * spread + amp * (0.25 + 0.75 * spread) * tri * (1 + wobble * np.sin(3 * th + 1))
     rho = np.sqrt(X * X + Z * Z)
     sheet = np.abs(rho - R) - thickness / 2
@@ -111,9 +111,10 @@ ARMS = {"R": (np.array(SH_R, np.float32), np.array(EL_R, np.float32), np.array(W
 def body_fields(X, Y_, Z):
     f = {}
     f["skirt"] = lathe_sdf(skirt_profile, X, Y_, Z, relief=skirt_relief_v2)
-    f["skirt"] = np.maximum(f["skirt"], Y(352) - Y_)                                               # the solid skirt ends under the main frill's top
-    f["frill"] = np.minimum(frill_field(X, Y_, Z, Y(302), Y(331), 22, 1.2, 0.045, 0.06, wobble=0.25),
-                            frill_field(X, Y_, Z, Y(333), Y(369), 28, 0.3, 0.080, 0.13, wobble=0.3))
+    f["skirt"] = np.maximum(f["skirt"], Y(345) - Y_)                                               # the solid skirt ends under the main frill's top
+    # two tiers stitched at rows 300 and 330; each hangs at ~65 degrees from the horizontal (flare = drop * tan 25)
+    f["frill"] = np.minimum(frill_field(X, Y_, Z, Y(300), Y(338), 16, 1.2, 0.045, (Y(300) - Y(338)) * 0.466, wobble=0.25),
+                            frill_field(X, Y_, Z, Y(330), Y(375), 20, 0.3, 0.075, (Y(330) - Y(375)) * 0.466, wobble=0.3))
     f["torso"] = lathe_sdf(torso_profile, X, Y_, Z, relief=torso_relief)
     f["neck"] = sd_capsule(X, Y_, Z, NECK_A, NECK_B, 0.075, 0.075)
     # the drape, sculpted like the sprite: three rolled swags across the back, each sagging at the centre and
@@ -140,7 +141,10 @@ def body_fields(X, Y_, Z):
     side = smooth((phi - opening) / 0.5)                                  # 0 at the panel's inner edge, 1 a little way round
     hem = Y(249) - 0.03 * (1 - side) + 0.02 * np.abs(np.sin(4.5 * phi + 0.3)) - 0.02 * np.cos(phi) ** 2 * smooth((phi - 2.0) / 0.6)
     f["overskirt"] = np.maximum(shell, hem - Y_).astype(np.float32)
-    sash = lathe_sdf(sash_profile, X, Y_, Z, relief=lambda th, yy, r: 0.004 * np.cos(16 * th))
+    def sash_relief(th, yy, r):
+        front = np.clip(-np.cos(th), 0, None) ** 6                                        # only right at the centre front
+        return 0.004 * np.cos(16 * th) + 0.030 * front * smooth((Y(186) - yy) / 0.04)    # the band swells down into the knot
+    sash = lathe_sdf(sash_profile, X, Y_, Z, relief=sash_relief)
     f["sash"] = (np.abs(sash) - 0.014).astype(np.float32)
     for tag, (SH, EL, WR, *_rest) in ARMS.items():
         pts = [SH + (EL - SH) * t for t, _ in puff]; rad = [r for _, r in puff]
@@ -485,8 +489,13 @@ _ymin = min(v[1] for v in V)
 for v in V: v[1] -= _ymin
 bones_out = [{"name": b["name"], "parent": int(b["parent"]), "pos": [float(b["pos"][0]), float(b["pos"][1] - (_ymin if b["parent"] >= 0 else 0.0)), float(b["pos"][2])]} for b in bones_out]
 print(f"dropped by {_ymin:.3f} m")
+TARGET_HEIGHT = 2.85
+_s = float(TARGET_HEIGHT / max(float(v[1]) for v in V))
+for v in V: v[0] *= _s; v[1] *= _s; v[2] *= _s
+bones_out = [{"name": b["name"], "parent": b["parent"], "pos": [float(b["pos"][0]) * _s, float(b["pos"][1]) * _s, float(b["pos"][2]) * _s]} for b in bones_out]
+print(f"scaled by {_s:.4f} to {TARGET_HEIGHT} m")
 bi, bwf = pack(BWm)
-out = {"height": 2.9, "bones": bones_out,
+out = {"height": TARGET_HEIGHT, "bones": bones_out,
        "v": [round(float(c), 5) for p in V for c in p], "n": [round(float(c), 4) for p in N for c in p],
        "uv": [round(float(c), 6) for p in UV for c in p], "tri": TRI, "bi": bi, "bw": bwf,
        "vc": [round(float(c), 4) for p in VC for c in p], "section": SEC, "rects": rects}

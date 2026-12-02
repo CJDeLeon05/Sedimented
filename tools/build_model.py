@@ -399,8 +399,9 @@ def tube(name, A, B, radii, segs, rows, weight_fn, variant="limb", up_hint=(0, 1
     part = Part(name, P, N, weight_fn, variant, solid); part.tube_t = t
     return part
 
-def polytube(name, pts, radius, segs, weight_fn, solid, up_hint=(0, 1, 0), closed=False):
-    """Tube along a 3D polyline. radius: scalar or per-point list."""
+def polytube(name, pts, radius, segs, weight_fn, solid, up_hint=(0, 1, 0), closed=False, flat=(1.0, 1.0)):
+    """Tube along a 3D polyline. radius: scalar or per-point list. flat scales the two cross-section axes
+    (the first lies across the path, the second along up_hint): a ribbon is flat=(1, small)."""
     pts = np.array(pts, np.float32); n_ = len(pts)
     rad = np.full(n_, radius, np.float32) if np.isscalar(radius) else np.array(radius, np.float32)
     th = np.linspace(0, 2 * math.pi, segs + 1)
@@ -414,7 +415,7 @@ def polytube(name, pts, radius, segs, weight_fn, solid, up_hint=(0, 1, 0), close
         u = np.cross(tangent, up_hint)
         if np.linalg.norm(u) < 1e-3: u = np.cross(tangent, (1, 0, 0))
         u = unit(u); v = np.cross(tangent, u)
-        P[i] = pts[i] + np.outer(np.cos(th) * rad[i], u) + np.outer(np.sin(th) * rad[i], v)
+        P[i] = pts[i] + np.outer(np.cos(th) * rad[i] * flat[0], u) + np.outer(np.sin(th) * rad[i] * flat[1], v)
     N = grid_normals(P)
     C = pts
     fl = ((P - C[:, None]) * N).sum(-1) < 0; N[fl] *= -1
@@ -508,14 +509,12 @@ skirt_profile = [
     (Y(220), 0.52, 0.50, 0.60, 0.00),
     (Y(250), 0.52, 0.50, 0.56, 0.00),
     (Y(280), 0.52, 0.53, 0.58, 0.00),
-    (Y(300), 0.58, 0.55, 0.65, 0.00),
-    (Y(312), 0.71, 0.70, 0.75, 0.00),
-    (Y(322), 0.72, 0.72, 0.76, 0.00),
-    (Y(330), 0.81, 0.85, 0.85, 0.00),
-    (Y(350), 0.81, 0.85, 0.85, 0.00),
-    (Y(360), 0.68, 0.70, 0.70, 0.00),
-    (Y(366), 0.30, 0.30, 0.30, 0.00),
-    (Y(368), 0.00, 0.00, 0.00, 0.00),
+    (Y(300), 0.55, 0.53, 0.60, 0.00),      # from here down the skirt stays a smooth bell: the two frill tiers hang off it
+    (Y(320), 0.58, 0.56, 0.62, 0.00),
+    (Y(340), 0.60, 0.58, 0.64, 0.00),
+    (Y(348), 0.60, 0.58, 0.64, 0.00),
+    (Y(352), 0.30, 0.30, 0.30, 0.00),
+    (Y(354), 0.00, 0.00, 0.00, 0.00),
 ]
 # the skirt's big vertical creases (generator theta: 0 = back), as the sprite's black lines: irregular, a few deep ones
 CREASES = [(0.15, 0.040, 0.10), (0.70, 0.030, 0.08), (1.30, 0.045, 0.11), (1.95, 0.028, 0.08), (2.50, 0.042, 0.10),
@@ -579,13 +578,16 @@ _sash = lathe("Sash", sash_profile, 96, 6, chain_weights([(HIPS, 1.45), (SPINE, 
 parts.append(_sash)
 # the sash's knot: a big rounded knot just under the band at the centre front, with two broad flat tails
 # hanging down and outward over the drape's front panels (as the sprite draws it)
-knot = np.array([0.0, Y(196), _skirt_r(Y(196), 2) + 0.035 + 0.022 + 0.035])
-parts.append(blob("SashKnot", knot, (0.075, 0.058, 0.048), (1, 0, 0), (0, 0, 1), 16, 10, single(HIPS), "knot"))
-parts.append(blob("SashKnotFold", knot + np.array([0.0, 0.02, 0.012]), (0.05, 0.028, 0.03), (1, 0, 0), (0, 0, 1), 12, 8, single(HIPS), "knot"))
+def _drape_z(yy): return _skirt_r(yy, 2) + 0.035 + 0.022 + 0.045       # just outside the drape's sculpted front surface
+knot = np.array([0.0, Y(196), _drape_z(Y(196)) + 0.012])
+parts.append(blob("SashKnot", knot, (0.072, 0.05, 0.034), (1, 0, 0), (0, 0, 1), 16, 10, single(HIPS), "knot"))
+parts.append(blob("SashKnotFold", knot + np.array([0.0, 0.018, 0.014]), (0.046, 0.024, 0.024), (1, 0, 0), (0, 0, 1), 12, 8, single(HIPS), "knot"))
 for sx in (1, -1):
-    top = knot + np.array([sx * 0.03, -0.04, -0.01]); bottom = knot + np.array([sx * 0.16, -0.40, 0.01])
-    parts.append(tube(f"SashTail_{'R' if sx > 0 else 'L'}", top, bottom,
-                      [(0, 0.055), (0.5, 0.062), (0.88, 0.058), (1, 0.006)], 12, 10, single(HIPS), up_hint=(0, 0, 1), flat=(1.0, 0.16), solid="knot"))
+    # a ribbon end: from under the knot, down and outward over the drape, tapering to a point
+    ts = np.linspace(0, 1, 7)
+    path = [np.array([sx * (0.025 + 0.16 * t), Y(199) + (Y(243) - Y(199)) * t, _drape_z(Y(199) + (Y(243) - Y(199)) * t)]) for t in ts]
+    parts.append(polytube(f"SashTail_{'R' if sx > 0 else 'L'}", path, [0.040, 0.048, 0.052, 0.052, 0.048, 0.036, 0.004], 12, single(HIPS), "knot",
+                          up_hint=(0, 0, 1), flat=(1.0, 0.18)))
 
 # ----------------------------------------------------------------------------- torso + collar + bow
 torso_profile = [
@@ -618,9 +620,14 @@ parts.append(tube("Neck", (0, 2.02, 0.06), (0, 2.30, 0.06), [(0, 0.075), (1, 0.0
 _cy0, _cy1 = Y(118), Y(118) + 0.145
 _cw = chain_weights([(CHEST, 1.95), (NECK, 2.10), (HEAD, 2.22)])
 def _collar_prof(k): return [(_cy0 + t * (_cy1 - _cy0), r * k, r * k, r * k, 0.07) for t, r in ((0, 0.085), (0.25, 0.10), (0.7, 0.135), (1, 0.165))]
-_pleat = lambda th, yy, r: 0.006 * np.cos(28 * th) * (0.4 + 0.6 * smooth((yy - _cy0) / (_cy1 - _cy0)))
-_collar = lathe("Collar", _collar_prof(1.0), 84, 8, _cw, relief=_pleat); _collar.solid = "collar"; parts.append(_collar)
-_inner = lathe("CollarInner", _collar_prof(0.92), 84, 8, _cw, relief=_pleat); _inner.solid = "collar"; _inner.nrm = -_inner.nrm; parts.append(_inner)
+def _pleat(th, yy, r):
+    """Six flat wedge panels round the collar, a deep V groove between each pair (the sprite draws three panels
+    across the front with the button on the middle one); the panels bow out a little and the grooves open upward."""
+    t = smooth((yy - _cy0) / (_cy1 - _cy0))
+    d = np.abs((((th - np.pi) * 3 / np.pi) % 1.0) - 0.5)          # 0 at a groove, 0.5 at a panel's centre (the front is a centre)
+    return 0.007 * np.sin(np.pi * d) * (0.5 + 0.5 * t) - 0.016 * np.exp(-(d / 0.14) ** 2) * (0.3 + 0.7 * t)
+_collar = lathe("Collar", _collar_prof(1.0), 132, 8, _cw, relief=_pleat); _collar.solid = "collar"; parts.append(_collar)
+_inner = lathe("CollarInner", _collar_prof(0.92), 132, 8, _cw, relief=_pleat); _inner.solid = "collar"; _inner.nrm = -_inner.nrm; parts.append(_inner)
 # the chest ribbon: a round pleated cockade with a scalloped frill edge, a gold button, and two ties below
 def cockade(name, centre, R, segs, rows, weight_fn, solid):
     """A domed disc facing +Z with radial pleats and a frilled rim."""
