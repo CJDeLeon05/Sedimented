@@ -70,6 +70,14 @@ namespace Sedimented
             if (vision) vision.onVisionTriggered.AddListener(() => OnSeen(vision.onVisionTriggeredPlayer));
             var inv = GetComponent<EnemyStateInvestigate>();
             if (inv) inv.onInvestigateTriggered.AddListener(() => OnNoise(inv.onInvestigateTriggeredPosition));
+            // touching her, bumping her with something you are carrying, or grabbing her gives you away
+            if (enemy.Rigidbody)
+            {
+                EnemyRigidbody erb = enemy.Rigidbody;
+                erb.onTouchPlayer.AddListener(() => OnTouched(erb.onTouchPlayerAvatar));
+                erb.onTouchPlayerGrabbedObject.AddListener(() => OnTouched(erb.onTouchPlayerGrabbedObjectAvatar));
+                erb.onGrabbed.AddListener(() => OnTouched(erb.onGrabbedPlayerAvatar));
+            }
             if (model) foreach (Transform t in model.GetComponentsInChildren<Transform>(true)) if (t.name == "Head") headBone = t;
             if (headBone) enemy.KillLookAtTransform = headBone;
         }
@@ -91,6 +99,16 @@ namespace Sedimented
             if (voice && Sounds.Hurt) voice.PlayOneShot(Sounds.Hurt, Plugin.VoiceVolume.Value);
             if ((state == State.Roam || state == State.Investigate) && SemiFunc.IsMasterClientOrSingleplayer()) { target = Nearest(Plugin.Range.Value * 2f); if (target) Set(State.Chase); }
         }
+        private void OnTouched(PlayerAvatar p)
+        {
+            if (!SemiFunc.IsMasterClientOrSingleplayer() || !Alive(p)) return;
+            if (state == State.Roam || state == State.Investigate || (state == State.Chase && target != p))
+            {
+                target = p; lastSeen = p.transform.position; searching = false; lostTimer = 0f;
+                if (state != State.Chase) Set(State.Chase);
+            }
+        }
+
         private void OnNoise(Vector3 at)
         {
             if (!SemiFunc.IsMasterClientOrSingleplayer() || state != State.Roam) return;
