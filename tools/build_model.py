@@ -815,7 +815,7 @@ def _catmull_rom(pts, sub):
     out.append(P[-1]); return np.array(out)
 _LOCK_DENSE = _catmull_rom([(*c, w, t) for c, w, t in LOCK], 8)      # (x, y, z, width, thickness) along one smooth curve
 # her left: a shorter lock down the cheek, ending in a point at about mouth level
-LOCK_L = [((-0.17, 2.74, 0.06), 0.070, 0.030), ((-0.245, 2.60, 0.13), 0.074, 0.033), ((-0.26, 2.47, 0.20), 0.062, 0.028),
+LOCK_L = [((-0.15, 2.66, 0.09), 0.060, 0.028), ((-0.245, 2.60, 0.13), 0.074, 0.033),      # rooted inside the hair (no fin at the crown) ((-0.26, 2.47, 0.20), 0.062, 0.028),
           ((-0.24, 2.37, 0.245), 0.042, 0.020), ((-0.215, 2.29, 0.27), 0.016, 0.009), ((-0.20, 2.25, 0.28), 0.003, 0.002)]
 _LOCK_L_DENSE = _catmull_rom([(*c, w, t) for c, w, t in LOCK_L], 8)
 def lock_field(X, Y_, Z):

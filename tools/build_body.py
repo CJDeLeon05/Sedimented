@@ -24,7 +24,7 @@ REPO_ROOT = os.path.dirname(HERE)
 VOXEL_BODY = 0.008
 VOXEL_HAIR = 0.0055
 TRIS_BODY = 46000
-TRIS_HAIR = 7000
+TRIS_HAIR = 14000          # the strand grooves, the locks and the hood's edges need the detail
 
 # ---------------------------------------------------------------- reuse the generator's sprites, profiles, rig and hair field
 src = open(os.path.join(HERE, "build_model.py"), encoding="utf-8").read()
@@ -281,7 +281,7 @@ def split_seam(verts, faces, normals, uvs, weights, extra):
         us = [uvs[i][0] for i in f]
         rw = rects[extra[f[0]]][2] / ATLAS if isinstance(extra[f[0]], str) and extra[f[0]] in rects else 0
         # a straddle shows as a jump of more than a third of the island's own width
-        if rw > 0 and (max(us) - min(us)) > 0.35 * rw:
+        if rw > 0 and (max(us) - min(us)) > 0.25 * rw:
             # duplicate the vertices on the "high u" side with u shifted down by the rect width
             hi = [i for i in f if uvs[i][0] > (min(us) + max(us)) / 2]
             for k in range(3):
