@@ -69,7 +69,7 @@ namespace Sedimented
             Range = Config.Bind("Game", "Range", 15f, "Metres. If you can hear her music you are in range (about one and a half rooms).");
             ShhGrace = Config.Bind("Game", "GraceSeconds", 4f, "Someone must have been in range this long before she can start a round.");
             ShhMin = Config.Bind("Game", "ShhGapMin", 4f, "Shortest time between the end of one round and the next shh (seconds).");
-            ShhMax = Config.Bind("Game", "ShhGapMax", 9f, "Longest time between rounds (seconds).");
+            ShhMax = Config.Bind("Game", "ShhGapMax2", 15f, "Longest time between rounds (seconds).");
             BlackoutMin = Config.Bind("Game", "BlackoutMin", 4f, "Shortest blackout (seconds).");
             BlackoutMax = Config.Bind("Game", "BlackoutMax", 6.5f, "Longest blackout (seconds).");
             MoveThreshold = Config.Bind("Game", "MoveThreshold", 0.12f, "How far (metres) you may drift during a blackout before you count as moving. Looking around is always safe.");
@@ -94,8 +94,17 @@ namespace Sedimented
             Atlas = bundle.LoadAsset<Texture2D>("Assets/Sedimented/sedimented_atlas.png");
             if (ModelPrefab == null || Atlas == null) { Log.LogError("prefab or atlas missing from bundle; assets: " + string.Join(", ", bundle.GetAllAssetNames())); return; }
             StartCoroutine(Sounds.LoadAll(dir));
+            StartCoroutine(WarmAtlas());
             new Harmony(Guid).PatchAll(typeof(Patches));
             Log.LogInfo("Sedimented " + Version + " loaded; she is registered when the enemy director wakes up.");
+        }
+
+        /// <summary>Blits the atlas for a few seconds so its full mip chain is uploaded before she is ever drawn.</summary>
+        private System.Collections.IEnumerator WarmAtlas()
+        {
+            var rt = RenderTexture.GetTemporary(64, 64, 0);
+            for (int i = 0; i < 300; i++) { if (Atlas) Graphics.Blit(Atlas, rt); yield return null; }
+            RenderTexture.ReleaseTemporary(rt);
         }
 
         private void Update()

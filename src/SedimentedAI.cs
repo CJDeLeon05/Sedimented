@@ -244,10 +244,10 @@ namespace Sedimented
             SemiFunc.PlayerEyesOverride(caughtPlayer, look, 0.1f, gameObject);
             caughtPlayer.OverridePupilSize(2f, 5, 5f, 0.5f, 5f, 0.5f);
             if (!caughtPlayer.isLocal) return;
-            if (CameraAim.Instance) CameraAim.Instance.AimTargetSoftSet(look, 0.1f, 2f, 10f, gameObject, 100);
-            if (PostProcessing.Instance) PostProcessing.Instance.VignetteOverride(new Color(0.8f, 0f, 0f), 0.6f, 1f, 1f, 0.5f, 0.1f, gameObject);
-            if (PostProcessing.Instance) PostProcessing.Instance.SaturationOverride(-30f, 1f, 0.5f, 0.1f, gameObject);
-            if (CameraZoom.Instance) CameraZoom.Instance.OverrideZoomSet(40f, 0.1f, 1f, 1f, gameObject, 50);
+            if (CameraAim.Instance) CameraAim.Instance.AimTargetSoftSet(look, 0.2f, 3f, 15f, gameObject, 100);
+            if (PostProcessing.Instance) PostProcessing.Instance.VignetteOverride(new Color(0.8f, 0f, 0f), 0.6f, 1f, 20f, 2f, 0.5f, gameObject);
+            if (PostProcessing.Instance) PostProcessing.Instance.SaturationOverride(-30f, 20f, 2f, 0.5f, gameObject);
+            if (CameraZoom.Instance) CameraZoom.Instance.OverrideZoomSet(40f, 0.2f, 1.5f, 1.5f, gameObject, 50);
         }
 
         private void MusicLogic()
@@ -398,7 +398,7 @@ namespace Sedimented
                 if (p.isLocal && CameraAim.Instance)
                 {
                     if (p.physGrabber) p.physGrabber.ReleaseObject(-1, 0.5f);
-                    CameraAim.Instance.AimTargetSet(LookPoint(), 0.5f, 2f, gameObject, 100);   // the Ceiling Eye's snap
+                    CameraAim.Instance.AimTargetSet(LookPoint(), 0.4f, 3f, gameObject, 100);   // the Ceiling Eye's snap, half again as fast
                     if (CameraGlitch.Instance) CameraGlitch.Instance.PlayLongHurt(false);     // the red hurt filter you get when you die
                 }
             }
