@@ -304,10 +304,13 @@ def lathe(name, profile, segs, rows, weight_fn, variant="body", relief=None):
     prof = np.array(profile, np.float32)
     pts = np.c_[prof[:, 0], (prof[:, 1] + prof[:, 2] + prof[:, 3]) / 3]
     seg = np.linalg.norm(np.diff(pts, axis=0), axis=1); cum = np.r_[0, np.cumsum(seg)]
-    t = np.linspace(0, cum[-1], rows + 1)
+    if callable(rows): t = np.asarray(rows(cum, prof[:, 0]), np.float64); rows = len(t) - 1     # given outright
+    else: t = np.linspace(0, cum[-1], rows + 1)
     y = np.interp(t, cum, prof[:, 0]); a = np.interp(t, cum, prof[:, 1])
     zf = np.interp(t, cum, prof[:, 2]); zb = np.interp(t, cum, prof[:, 3]); cz = np.interp(t, cum, prof[:, 4])
-    th = np.linspace(0, 2 * math.pi, segs + 1); sn, cs = np.sin(th), np.cos(th)
+    if isinstance(segs, np.ndarray): th = np.asarray(segs, np.float64); segs = len(th) - 1       # given outright
+    else: th = np.linspace(0, 2 * math.pi, segs + 1)
+    sn, cs = np.sin(th), np.cos(th)
     P = np.zeros((rows + 1, segs + 1, 3), np.float32)
     for i in range(rows + 1):
         b = np.where(-cs > 0, zf[i], zb[i])
@@ -321,6 +324,11 @@ def lathe(name, profile, segs, rows, weight_fn, variant="body", relief=None):
     for i in (0, rows):
         if a[i] < 1e-3: N[i] = np.array([0, -1, 0]) if y[i] < y[rows // 2] else np.array([0, 1, 0])
     return Part(name, P, N, weight_fn, variant)
+
+def dense_samples(lo, hi, n_coarse, d_lo, d_hi, n_fine):
+    """n_coarse even steps over lo..hi, with the band d_lo..d_hi resampled at n_fine steps instead."""
+    coarse = np.linspace(lo, hi, n_coarse + 1); fine = np.linspace(d_lo, d_hi, n_fine + 1)
+    return np.sort(np.concatenate([coarse[(coarse < d_lo - 1e-9) | (coarse > d_hi + 1e-9)], fine]))
 
 def lathe_open(name, profile, segs, rows, weight_fn, opening, variant="body", relief=None, scale=1.0):
     """Like lathe(), but each row only spans the closed part of the revolution: opening(y) gives the
@@ -680,33 +688,41 @@ fcy, fry = Y(66), 0.27
 for k in np.linspace(-1, 1, 13):
     yy = fcy + k * fry; f = math.sqrt(max(0.0, 1 - k * k)); chin = 1.0 - 0.18 * max(0.0, -k)
     face_profile.append((yy, 0.225 * f * chin, 0.16 * f, 0.16 * f, 0.13))
-face = lathe("Face", face_profile, 72, 48, single(HEAD))
-MOUTH_C = np.array([X(140), Y(80), 0.0]); MOUTH_R = 0.062
+_face_th = dense_samples(0, 2 * math.pi, 72, math.pi - 0.80, math.pi + 0.80, 100)          # ~3.5 mm across the mouth
+_face_rows = lambda cum, ys: dense_samples(0, cum[-1], 48, np.interp(Y(99), ys, cum), np.interp(Y(73), ys, cum), 56)   # ~4 mm
+face = lathe("Face", face_profile, _face_th, _face_rows, single(HEAD))
+MOUTH_C = np.array([X(140.5), Y(86), 0.0]); MOUTH_R = 0.080      # the painted mouth: a dark disc with white wedge teeth
+MOUTH_DEPTH, TOOTH_RAISE = 0.045, 0.028
+def _mouth_r(P): return np.sqrt((P[..., 0] - MOUTH_C[0]) ** 2 + (P[..., 1] - MOUTH_C[1]) ** 2)
 def face_cracks(P, N):
-    """Press the surface in along the sprite's dark crack lines (front-facing texels only)."""
+    """Press the surface in along the sprite's dark crack lines (front-facing texels only), outside the mouth."""
     row = F.bot - P[..., 1] / F.s; col = F.axis - P[..., 0] / F.s
     r = np.clip(np.rint(row).astype(int), 1, F.h - 2); c = np.clip(np.rint(col).astype(int), 1, F.w - 2)
     lum = 0.30 * F.orig[..., 0] + 0.59 * F.orig[..., 1] + 0.11 * F.orig[..., 2]
     lum = np.minimum.reduce([lum[r, c], lum[r - 1, c], lum[r + 1, c], lum[r, c - 1], lum[r, c + 1]])
     dark = smooth((0.55 - lum) / 0.30)
     red = smooth((F.orig[r, c, 0] - F.orig[r, c, 1] - 0.15) / 0.2)       # the red stitches too
-    depth = 0.012 * np.maximum(dark, 0.6 * red) * np.clip(N[..., 2], 0, 1)
+    depth = 0.012 * np.maximum(dark, 0.6 * red) * np.clip(N[..., 2], 0, 1) * (1 - smooth((MOUTH_R + 0.025 - _mouth_r(P)) / 0.02))
     return P - N * depth[..., None]
-face.pos = face_cracks(face.pos, face.nrm); face.nrm = grid_normals(face.pos)
-_fl = ((face.pos - np.array([0, 0, 0.17])) * face.nrm)
-_fl = (face.nrm * (face.pos - np.array([0, Y(66), 0.13]))).sum(-1) < 0; face.nrm[_fl] *= -1
-face.cut = lambda P: (P[0] - MOUTH_C[0]) ** 2 + (P[1] - MOUTH_C[1]) ** 2 < MOUTH_R ** 2 and P[2] > 0.13
+def face_mouth(P):
+    """Carve the painted mouth straight back into the mask (along -z, the sprite's projection axis, so the paint
+    and the relief stay registered): a bowl MOUTH_DEPTH deep over the painted disc, whose floor rises again
+    under the light texels, the wedge teeth, by TOOTH_RAISE (most at their roots on the rim, less at the tips)."""
+    rr = _mouth_r(P)
+    bowl = MOUTH_DEPTH * smooth((MOUTH_R + 0.005 - rr) / 0.03)
+    lum = 0.30 * F.orig[..., 0] + 0.59 * F.orig[..., 1] + 0.11 * F.orig[..., 2]
+    k = 2; lum = np.pad(lum, k, mode="edge"); cs = lum.cumsum(0).cumsum(1)
+    lum = (cs[2 * k:, 2 * k:] - cs[:-2 * k, 2 * k:] - cs[2 * k:, :-2 * k] + cs[:-2 * k, :-2 * k]) / (2 * k) ** 2   # 8 mm box blur
+    row = F.bot - P[..., 1] / F.s; col = F.axis - P[..., 0] / F.s
+    r = np.clip(np.rint(row).astype(int), 0, F.h - 1); c = np.clip(np.rint(col).astype(int), 0, F.w - 1)
+    tooth = smooth((lum[r, c] - 0.38) / 0.18) * smooth((MOUTH_R - 0.008 - rr) / 0.012)
+    raise_ = TOOTH_RAISE * tooth * (0.35 + 0.65 * smooth(rr / MOUTH_R))
+    Q = P.copy(); Q[..., 2] -= np.maximum(bowl - raise_, 0.0)
+    return Q
+_n0 = face.nrm.copy()
+face.pos = face_cracks(face.pos, face.nrm); face.pos = face_mouth(face.pos); face.nrm = grid_normals(face.pos)
+_fl = (face.nrm * _n0).sum(-1) < 0; face.nrm[_fl] *= -1          # keep the lathe's outward orientation
 parts.append(face)
-# the mouth: a hole in the mask with a dark cavity behind it and a ring of teeth
-_k = (MOUTH_C[1] - fcy) / fry; _fz = 0.13 + 0.16 * math.sqrt(max(0.0, 1 - _k * _k - (MOUTH_C[0] / 0.225) ** 2))
-mouth_n = unit((0.0, -0.25, 1.0)); mouth_surface = np.array([MOUTH_C[0], MOUTH_C[1], _fz])
-parts.append(tube("MouthCavity", mouth_surface + mouth_n * 0.012, mouth_surface - mouth_n * 0.10,
-                  [(0, 0.070), (0.15, 0.068), (0.6, 0.050), (0.9, 0.025), (1, 0.0)], 20, 8, single(HEAD), solid="mouth", flip=True))
-for k in range(9):
-    a = 2 * math.pi * k / 9 + 0.2
-    rim = mouth_surface + unit((math.cos(a), math.sin(a), 0.0)) * 0.058 - mouth_n * 0.006
-    inward = unit(-np.array([math.cos(a), math.sin(a), 0.0]) * 0.8 - mouth_n * 0.45)
-    parts.append(tube(f"Tooth{k}", rim, rim + inward * 0.032, [(0, 0.011), (0.3, 0.010), (1, 0.001)], 7, 3, single(HEAD), solid="teeth"))
 # hair: ONE solid volume built from a signed distance field (thick, hugging the face, with the long right-side
 # lock and the bun blended in) and meshed with marching cubes, so there are no seams or gaps between pieces.
 def sdf_mesh(field_fn, lo, hi, voxel):
