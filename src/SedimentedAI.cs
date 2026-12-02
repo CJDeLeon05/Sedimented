@@ -84,13 +84,14 @@ namespace Sedimented
 
         private void OnEnable()
         {
+            if (!All.Contains(this)) All.Add(this);
             if (photonView) photonView.RefreshRpcMonoBehaviourCache();
             state = State.Spawn; impulse = true; stateTimer = 0f; target = null;
             shhTimer = Random.Range(Plugin.ShhMin.Value, Plugin.ShhMax.Value);
             Blackout.End(); // in case a previous copy of her left the lights off on this client
         }
 
-        private void OnDisable() { if (music) music.Stop(); if (state == State.Blackout) Blackout.End(); }
+        private void OnDisable() { All.Remove(this); if (music) music.Stop(); if (state == State.Blackout) Blackout.End(); }
 
         private void OnSpawn() { Set(State.Roam); }
         private void OnHurt()
@@ -109,10 +110,27 @@ namespace Sedimented
             }
         }
 
+        private static readonly List<SedimentedAI> All = new List<SedimentedAI>();
+        /// <summary>An item was used at a position, by a player (photon view id) or unknown (-1). Host only.</summary>
+        internal static void ReportUse(Vector3 at, int playerViewId)
+        {
+            if (!SemiFunc.IsMasterClientOrSingleplayer()) return;
+            PlayerAvatar user = null;
+            if (playerViewId >= 0) foreach (PlayerAvatar p in SemiFunc.PlayerGetList()) if (p.photonView.ViewID == playerViewId) user = p;
+            if (!user) user = SemiFunc.PlayerGetNearestPlayerAvatarWithinRange(2.5f, at);
+            foreach (SedimentedAI s in All)
+            {
+                if (!s || !s.isActiveAndEnabled || s.state == State.Dead || s.state == State.Despawn) continue;
+                if (Vector3.Distance(s.transform.position, at) > Plugin.Range.Value * 1.3f) continue;
+                if (Alive(user) && s.CanSee(user)) s.OnTouched(user);          // she saw who did it
+                else s.OnNoise(at);                                               // she heard it
+            }
+        }
+
         private void OnNoise(Vector3 at)
         {
-            if (!SemiFunc.IsMasterClientOrSingleplayer() || state != State.Roam) return;
-            noiseAt = at; Set(State.Investigate);
+            if (!SemiFunc.IsMasterClientOrSingleplayer() || (state != State.Roam && state != State.Investigate)) return;
+            noiseAt = at; if (state == State.Investigate) impulse = true; else Set(State.Investigate);
         }
         private void OnDeath()
         {

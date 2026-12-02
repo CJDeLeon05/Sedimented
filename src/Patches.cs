@@ -16,6 +16,35 @@ namespace Sedimented
             catch (Exception ex) { Plugin.Log.LogError("failed to build the Sedimented: " + ex); }
         }
 
+        // using things gives you away: toggling an item, firing a gun, swinging a melee weapon, arming a grenade
+        [HarmonyPatch(typeof(ItemToggle), "ToggleItemLogic")]
+        [HarmonyPostfix]
+        private static void ItemToggled(ItemToggle __instance, bool toggle, int player)
+        {
+            if (toggle) SedimentedAI.ReportUse(__instance.transform.position, player);
+        }
+
+        [HarmonyPatch(typeof(ItemGun), "ShootRPC")]
+        [HarmonyPostfix]
+        private static void GunFired(ItemGun __instance)
+        {
+            SedimentedAI.ReportUse(__instance.transform.position, -1);
+        }
+
+        [HarmonyPatch(typeof(ItemMelee), "SwingHit")]
+        [HarmonyPostfix]
+        private static void MeleeSwung(ItemMelee __instance)
+        {
+            SedimentedAI.ReportUse(__instance.transform.position, -1);
+        }
+
+        [HarmonyPatch(typeof(ItemGrenade), "TickStartRPC")]
+        [HarmonyPostfix]
+        private static void GrenadeArmed(ItemGrenade __instance)
+        {
+            SedimentedAI.ReportUse(__instance.transform.position, -1);
+        }
+
         [HarmonyPatch(typeof(EnemyDirector), "AmountSetup")]
         [HarmonyPostfix]
         private static void ForceSpawn(EnemyDirector __instance)
