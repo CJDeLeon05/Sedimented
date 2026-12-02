@@ -80,10 +80,12 @@ def body_fields(X, Y_, Z):
     f["neck"] = sd_capsule(X, Y_, Z, NECK_A, NECK_B, 0.075, 0.075)
     over = lathe_sdf(over_profile, X, Y_, Z, relief=over_relief)
     shell = np.abs(over) - 0.014
-    rh = np.maximum(np.sqrt(X * X + Z * Z), 1e-6); phi = np.arccos(np.clip(-Z / rh, -1, 1))
-    opening = 0.55 + 0.25 * smooth((Y(200) - Y_) / 0.6)
+    # she faces +Z: phi is the angle from straight ahead.  The drape is open at the centre front (two panels
+    # hang either side of the opening) and runs all the way round the back; its hem sits at about row 250
+    rh = np.maximum(np.sqrt(X * X + Z * Z), 1e-6); phi = np.arccos(np.clip(Z / rh, -1, 1))
+    opening = 0.42 + 0.28 * smooth((Y(200) - Y_) / 0.5)                 # the panels part more the lower they hang
     shell = np.maximum(shell, (opening - phi) * 0.35)
-    front = np.clip(-Z / rh, 0, None); hem = Y(305) + front ** 1.5 * (Y(248) - Y(305))
+    back = np.clip(-Z / rh, 0, None); hem = Y(246) - back * 0.03
     f["overskirt"] = np.maximum(shell, hem - Y_).astype(np.float32)
     sash = lathe_sdf(sash_profile, X, Y_, Z, relief=lambda th, yy, r: 0.004 * np.cos(16 * th))
     f["sash"] = (np.abs(sash) - 0.014).astype(np.float32)
