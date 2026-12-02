@@ -60,6 +60,46 @@ def patchwork(h, w, metres_w, metres_h, seed):
     ink_col = np.array([0.05, 0.03, 0.05], np.float32)
     return col * (1 - ink[..., None] * 0.9) + ink_col * ink[..., None] * 0.9
 
+# the dress's colours by zone, read off the sprite (sampled, then lifted a little out of the painter's shadow)
+WHITE   = np.array([0.66, 0.57, 0.49], np.float32)    # the "dirty white" of the bodice, sleeves and mid skirt
+LILAC   = np.array([0.46, 0.36, 0.44], np.float32)    # light purple of the lower skirt
+VIOLET  = np.array([0.27, 0.12, 0.24], np.float32)    # the splotches
+PINK    = np.array([0.55, 0.41, 0.44], np.float32)    # the pinkish bits
+INDIGO  = np.array([0.24, 0.19, 0.29], np.float32)    # dark tops of the sleeves
+HEM     = np.array([0.38, 0.29, 0.36], np.float32)    # violet grey of the ruffles
+HEM_LT  = np.array([0.46, 0.38, 0.45], np.float32)
+FLESH   = np.array([0.49, 0.30, 0.31], np.float32)    # the drape
+WINE    = np.array([0.28, 0.07, 0.16], np.float32)    # its velvet shadows
+ROSE    = np.array([0.58, 0.40, 0.41], np.float32)
+PLUM    = np.array([0.24, 0.09, 0.17], np.float32)    # waist band
+
+def zone_cloth(h, w, metres_w, metres_h, seed, base, splotches, outline=0.55, cells_m=PATCH_M):
+    """base colour with hard-edged splotches: splotches = [(colour, share)], share of the area each covers.
+    Ink lines only around the splotches, and only on some of them, like the sprite."""
+    cy = max(2, int(round(metres_h / cells_m))); cx = max(2, int(round(metres_w / cells_m)))
+    n = 0.65 * value_noise(h, w, cy, cx, seed) + 0.35 * value_noise(h, w, cy * 2, cx * 2, seed + 1)
+    n = (n - n.min()) / (n.max() - n.min() + 1e-6)
+    col = np.broadcast_to(base, (h, w, 3)).copy(); idx = np.zeros((h, w), np.int32)
+    lo = 0.0
+    total = sum(sh for _, sh in splotches)
+    # splotches take the top `total` of the noise range, darkest tones deepest
+    thresholds = []
+    acc = 1.0
+    for k, (c, sh) in enumerate(sorted(splotches, key=lambda t: -t[1])):
+        acc -= sh; thresholds.append((acc, c, k + 1))
+    for (t, c, k) in thresholds:
+        m = (n >= t) & (idx == 0); col[m] = c; idx[m] = k
+    col = col * (1.0 + 0.05 * (value_noise(h, w, cy * 8, cx * 8, seed + 3) - 0.5))[..., None]
+    boundary = np.zeros((h, w), bool)
+    for dy, dx in ((0, 1), (1, 0)): boundary |= np.roll(idx, (dy, dx), (0, 1)) != idx
+    keep = value_noise(h, w, cy * 3, cx * 3, seed + 9) > (1 - outline)          # only some edges are inked
+    ink = (boundary & keep).astype(np.float32)
+    for _ in range(2):
+        ink = np.maximum.reduce([ink, np.roll(ink, 1, 0), np.roll(ink, -1, 0), np.roll(ink, 1, 1), np.roll(ink, -1, 1)])
+    ink = (ink + np.roll(ink, 1, 0) + np.roll(ink, -1, 0) + np.roll(ink, 1, 1) + np.roll(ink, -1, 1)) / 5
+    ink_col = np.array([0.05, 0.03, 0.05], np.float32)
+    return col * (1 - ink[..., None] * 0.85) + ink_col * ink[..., None] * 0.85
+
 def draw_decal(name, cx_px, cy_px, scale_x, scale_y, rect, wrap_u=False, rot_deg=0.0):
     """Composite a decal at rect-local pixel centre, scaled from sprite pixels to rect pixels."""
     x0, y0, w, h = rects[rect]
@@ -82,8 +122,14 @@ SKIRT_TOP = Y(179)
 def skirt_radius(y):
     prof = sorted(skirt_profile); ys = [r[0] for r in prof]; return float(np.interp(y, ys, [r[1] for r in prof]))
 x0, y0, w, h = rects["skirt"]
-cloth = patchwork(h, w, 2.6, SKIRT_TOP, 11)
 vv = 1.0 - (np.arange(h) + 0.5) / h; yy = (vv * SKIRT_TOP)[:, None]            # model height per row
+upper = zone_cloth(h, w, 2.6, SKIRT_TOP, 11, WHITE, [(LILAC, 0.22), (VIOLET, 0.08)])
+lower = zone_cloth(h, w, 2.6, SKIRT_TOP, 11, LILAC, [(VIOLET, 0.22), (PINK, 0.12)])
+ruffle = zone_cloth(h, w, 2.6, SKIRT_TOP, 17, HEM, [(HEM_LT, 0.25), (VIOLET, 0.15)], cells_m=0.14)
+wU = smooth((yy - Y(255)) / (Y(215) - Y(255))) * np.ones((1, w))                # white from the mid skirt up
+wR = smooth((Y(327) - yy) / 0.03) * np.ones((1, w))                             # ruffles below the first tier edge
+cloth = lower * (1 - wU[..., None]) + upper * wU[..., None]
+cloth = cloth * (1 - wR[..., None]) + ruffle * wR[..., None]
 uu = (np.arange(w) + 0.5) / w; th_gen = (uu * 2 * math.pi)[None, :]             # generator theta: 0 = back, pi = front
 # fold strokes at the relief troughs, growing downward; wider lower down
 f = smooth((Y(183) - yy) / (Y(183) - Y(300)))
@@ -126,7 +172,7 @@ for dec in DECALS:
 # ---------------------------------------------------------------- torso island
 TORSO_TOP = 2.32; TORSO_BOT = Y(190)
 x0, y0, w, h = rects["torso"]
-cloth = patchwork(h, w, 1.3, TORSO_TOP - TORSO_BOT, 23)
+cloth = zone_cloth(h, w, 1.3, TORSO_TOP - TORSO_BOT, 23, WHITE, [(LILAC, 0.30), (VIOLET, 0.06)], cells_m=0.16)
 vv = 1.0 - (np.arange(h) + 0.5) / h; yy = (TORSO_BOT + vv * (TORSO_TOP - TORSO_BOT))[:, None]
 uu = (np.arange(w) + 0.5) / w; th_mine = (uu * 2 * math.pi - math.pi)[None, :]
 # the crossed ribbons of the bodice: two diagonal mauve bands across the front, as in torso_relief
@@ -154,7 +200,7 @@ for dec in DECALS:
 # ---------------------------------------------------------------- sleeves: patchwork plus the sprite's upper-arm patches
 for tag in ("R", "L"):
     x0, y0, w, h = rects["sleeve_" + tag]
-    cloth = patchwork(h, w, 1.2, 0.9, 31 if tag == "R" else 37)
+    cloth = zone_cloth(h, w, 1.2, 0.9, 31 if tag == "R" else 37, WHITE, [(LILAC, 0.30), (INDIGO, 0.14)], cells_m=0.16)
     # a fold line where the puff meets the forearm cone (t ~ 0.5 of the island), and the open cuff's inside darker
     vv = 1.0 - (np.arange(h) + 0.5) / h
     line = np.clip(1 - np.abs(vv - 0.02) / 0.02, 0, 1)[:, None] * np.ones((1, w))
@@ -166,6 +212,20 @@ for i, dec in enumerate(sleeve_decals[:6]):
     x0, y0, w, h = rects["sleeve_" + tag]
     u = 0.18 + 0.2 * (i % 2); v = 0.55 - 0.25 * ((i // 2) % 2)
     draw_decal(dec["file"], u * w, (1 - v) * h, 0.9, 0.9, "sleeve_" + tag)
+
+# ---------------------------------------------------------------- the drape: fleshy red, velvet wine shadows in its folds
+x0, y0, w, h = rects["overskirt"]
+cloth = zone_cloth(h, w, 2.6, Y(182) - Y(312), 41, FLESH, [(WINE, 0.34), (ROSE, 0.10)], outline=0.35, cells_m=0.22)
+vv = 1.0 - (np.arange(h) + 0.5) / h; yy = (Y(312) + vv * (Y(182) - Y(312)))[:, None]
+uu = (np.arange(w) + 0.5) / w; th_gen = (uu * 2 * math.pi)[None, :]
+# the three tiers at the back are shadowed under each fold
+back = np.clip(np.cos(th_gen), 0, None) ** 1.5
+tier_shadow = sum(np.exp(-((yy - y0_) / 0.03) ** 2) * smooth((yy - y0_) / 0.03 + 1) for y0_ in (Y(212), Y(240), Y(268))) * back
+cloth = cloth * (1 - np.clip(tier_shadow, 0, 1)[..., None] * 0.5) + WINE * np.clip(tier_shadow, 0, 1)[..., None] * 0.5
+rect_fill("overskirt", cloth)
+x0, y0, w, h = rects["sash"]
+band = np.broadcast_to(PLUM, (h, w, 3)) * (0.9 + 0.2 * value_noise(h, w, 2, 40, 5))[..., None]
+rect_fill("sash", band)
 
 # ---------------------------------------------------------------- hair: the rule, on the cylinder the island was unwrapped from
 x0, y0, w, h = rects["hair"]
@@ -209,7 +269,7 @@ ao_path = os.path.join(MODEL_DIR, "ao_v2.png")
 if os.path.exists(ao_path):
     ao = np.asarray(Image.open(ao_path).convert("L").resize((ATLAS, ATLAS), Image.BILINEAR)).astype(np.float32) / 255
     ao = ao[::-1]                                     # Blender images are bottom-up
-    for name in ("skirt", "torso", "sleeve_R", "sleeve_L"):
+    for name in ("skirt", "overskirt", "sash", "torso", "sleeve_R", "sleeve_L"):
         x0, y0, w, h = rects[name]
         occ = ao[y0:y0 + h, x0:x0 + w]
         atlas[y0:y0 + h, x0:x0 + w] *= (1 - AO_STRENGTH + AO_STRENGTH * occ ** 1.4)[..., None]

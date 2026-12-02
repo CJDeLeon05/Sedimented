@@ -42,7 +42,7 @@ SOLIDS = {
     "bone":   ((0.66, 0.58, 0.50), (0.84, 0.80, 0.72)),   # hands: darker at the knuckles, paler at the tips
     "ribbon": ((0.56, 0.52, 0.57), (0.56, 0.52, 0.57)),
     "collar": ((0.10, 0.06, 0.10), (0.16, 0.10, 0.16)),
-    "mauve":  ((0.33, 0.15, 0.26), (0.46, 0.24, 0.36)),   # the bodice ribbon / bow (darker magenta)
+    "mauve":  ((0.40, 0.17, 0.29), (0.50, 0.24, 0.36)),   # the bodice ribbon / bow: plum magenta
     "mauve_dk": ((0.18, 0.08, 0.15), (0.24, 0.10, 0.19)), # grooves between the cockade's six segments
     "gold":   ((0.82, 0.66, 0.26), (0.92, 0.80, 0.42)),
     "plate":  ((0.86, 0.84, 0.82), (0.86, 0.84, 0.82)),

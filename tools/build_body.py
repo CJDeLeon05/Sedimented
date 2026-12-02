@@ -160,6 +160,8 @@ ATLAS = 4096
 rects = {}   # name -> (x, y, w, h) in atlas pixels
 def place(name, x, y, w, h): rects[name] = (x, y, w, h)
 place("skirt", 16, 16, 2560, 1400)        # u around, v up: 2.5 m circumference x 1.4 m height
+place("overskirt", 2600, 16, 1480, 700)   # the draped layer gets its own island (it lies over the skirt)
+place("sash", 2600, 740, 1480, 120)
 place("torso", 16, 1440, 1024, 560)
 place("hair", 1064, 1440, 1024, 560)
 place("sleeve_R", 2104, 1440, 960, 560)
@@ -167,7 +169,7 @@ place("sleeve_L", 2104, 2016, 960, 560)
 place("face", 16, 2016, 768, 512)         # the projected face, as before
 place("fan", 800, 2016, 400, 692)         # fan crop rect (same size the generator uses at 4x)
 for i, key in enumerate(SOLIDS): place("solid:" + key, 16 + (i % 12) * 330, 2740 + (i // 12) * 330, 320, 320)
-place("fanleaf", 3100, 16, 512, 512); place("ribbon", 3100, 560, 64, 512)
+place("fanleaf", 1230, 2016, 400, 400); place("ribbon", 1650, 2016, 64, 400)
 
 def rect_uv(name, u, v):
     x, y, w, h = rects[name]
@@ -176,9 +178,15 @@ def rect_uv(name, u, v):
 SKIRT_TOP = Y(179); TORSO_TOP = 2.32; HAIR_LO, HAIR_HI = 1.95, 2.95
 def body_uv(P, n):
     x, y, z = float(P[0]), float(P[1]), float(P[2])
-    if n in ("skirt", "overskirt", "sash"):
+    if n == "skirt":
         th = (math.atan2(x, z) + math.pi) / (2 * math.pi)           # theta = 0 at the back: the island's edges meet behind her
         return rect_uv("skirt", th, np.clip(y / SKIRT_TOP, 0, 1))
+    if n == "overskirt":
+        th = (math.atan2(x, z) + math.pi) / (2 * math.pi)
+        return rect_uv("overskirt", th, np.clip((y - Y(312)) / (Y(182) - Y(312)), 0, 1))
+    if n == "sash":
+        th = (math.atan2(x, z) + math.pi) / (2 * math.pi)
+        return rect_uv("sash", th, np.clip((y - Y(197)) / (Y(178) - Y(197)), 0, 1))
     if n in ("torso", "neck"):
         th = (math.atan2(x, (z - 0.08)) + math.pi) / (2 * math.pi)
         return rect_uv("torso", th, np.clip((y - Y(190)) / (TORSO_TOP - Y(190)), 0, 1))
@@ -222,7 +230,7 @@ def split_seam(verts, faces, normals, uvs, weights, extra):
                     f[k] = cache[key]
     return np.array(verts, np.float32), np.array(faces, np.int64), np.array(normals, np.float32), uvs, weights, extra
 
-rect_of = {"skirt": "skirt", "overskirt": "skirt", "sash": "skirt", "torso": "torso", "neck": "torso",
+rect_of = {"skirt": "skirt", "overskirt": "overskirt", "sash": "sash", "torso": "torso", "neck": "torso",
            "upper_R": "sleeve_R", "fore_R": "sleeve_R", "upper_L": "sleeve_L", "fore_L": "sleeve_L"}
 # each triangle belongs to ONE region (the one owning its centroid); corners on a region boundary are duplicated
 # so no triangle ever spans two islands
