@@ -10,3 +10,5 @@ model/bundle/*
 # blender
 blender/renders/
 blender/*.blend1
+model/body_v2.json
+blender/sedimented_v2.blend
