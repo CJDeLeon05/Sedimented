@@ -113,8 +113,9 @@ def body_fields(X, Y_, Z):
     f["skirt"] = lathe_sdf(skirt_profile, X, Y_, Z, relief=skirt_relief_v2)
     f["skirt"] = np.maximum(f["skirt"], Y(345) - Y_)                                               # the solid skirt ends under the main frill's top
     # two tiers stitched at rows 300 and 330; each hangs at ~65 degrees from the horizontal (flare = drop * tan 25)
-    f["frill"] = np.minimum(frill_field(X, Y_, Z, Y(300), Y(338), 16, 1.2, 0.045, (Y(300) - Y(338)) * 0.466, wobble=0.25),
-                            frill_field(X, Y_, Z, Y(330), Y(375), 20, 0.3, 0.075, (Y(330) - Y(375)) * 0.466, wobble=0.3))
+    # the tiers hang at 50 degrees to the floor (flare = drop * tan 40)
+    f["frill"] = np.minimum(frill_field(X, Y_, Z, Y(300), Y(338), 16, 1.2, 0.045, (Y(300) - Y(338)) * 0.839, wobble=0.25),
+                            frill_field(X, Y_, Z, Y(330), Y(375), 20, 0.3, 0.075, (Y(330) - Y(375)) * 0.839, wobble=0.3))
     f["torso"] = lathe_sdf(torso_profile, X, Y_, Z, relief=torso_relief)
     f["neck"] = sd_capsule(X, Y_, Z, NECK_A, NECK_B, 0.075, 0.075)
     # the drape, sculpted like the sprite: three rolled swags across the back, each sagging at the centre and

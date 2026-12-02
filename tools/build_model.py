@@ -41,7 +41,7 @@ OUTLINE_ERODE = 3 * UPS   # px of silhouette outline to strip before projecting
 SOLIDS = {
     "bone":   ((0.66, 0.58, 0.50), (0.84, 0.80, 0.72)),   # hands: darker at the knuckles, paler at the tips
     "ribbon": ((0.56, 0.52, 0.57), (0.56, 0.52, 0.57)),
-    "collar": ((0.10, 0.06, 0.10), (0.16, 0.10, 0.16)),
+    "collar": ((0.227, 0.161, 0.173), (0.29, 0.20, 0.20)),   # sampled from the front sprite's collar panels (25th / 75th percentile)
     "mauve":  ((0.40, 0.17, 0.29), (0.50, 0.24, 0.36)),   # the bodice ribbon / bow: plum magenta
     "mauve_dk": ((0.18, 0.08, 0.15), (0.24, 0.10, 0.19)), # grooves between the cockade's six segments
     "gold":   ((0.82, 0.66, 0.26), (0.92, 0.80, 0.42)),
@@ -617,15 +617,15 @@ parts.append(tube("Neck", (0, 2.02, 0.06), (0, 2.30, 0.06), [(0, 0.075), (1, 0.0
                   chain_weights([(CHEST, 1.9), (NECK, 2.05), (HEAD, 2.25)]), solid="skin"))
 # high flared collar
 # high flared collar: a full cone from the shoulders up to just under the jaw, leaving only a sliver of neck
-_cy0, _cy1 = Y(118), Y(118) + 0.145
+_cy0, _cy1 = Y(119), Y(119) + 0.16
 _cw = chain_weights([(CHEST, 1.95), (NECK, 2.10), (HEAD, 2.22)])
-def _collar_prof(k): return [(_cy0 + t * (_cy1 - _cy0), r * k, r * k, r * k, 0.07) for t, r in ((0, 0.085), (0.25, 0.10), (0.7, 0.135), (1, 0.165))]
+def _collar_prof(k): return [(_cy0 + t * (_cy1 - _cy0), r * k, r * k, r * k, 0.09) for t, r in ((0, 0.10), (0.25, 0.12), (0.7, 0.165), (1, 0.20))]
 def _pleat(th, yy, r):
     """Six flat wedge panels round the collar, a deep V groove between each pair (the sprite draws three panels
     across the front with the button on the middle one); the panels bow out a little and the grooves open upward."""
     t = smooth((yy - _cy0) / (_cy1 - _cy0))
     d = np.abs((((th - np.pi) * 3 / np.pi) % 1.0) - 0.5)          # 0 at a groove, 0.5 at a panel's centre (the front is a centre)
-    return 0.007 * np.sin(np.pi * d) * (0.5 + 0.5 * t) - 0.016 * np.exp(-(d / 0.14) ** 2) * (0.3 + 0.7 * t)
+    return 0.008 * np.sin(np.pi * d) * (0.5 + 0.5 * t) - 0.024 * np.exp(-(d / 0.12) ** 2) * (0.3 + 0.7 * t)
 _collar = lathe("Collar", _collar_prof(1.0), 132, 8, _cw, relief=_pleat); _collar.solid = "collar"; parts.append(_collar)
 _inner = lathe("CollarInner", _collar_prof(0.92), 132, 8, _cw, relief=_pleat); _inner.solid = "collar"; _inner.nrm = -_inner.nrm; parts.append(_inner)
 # the chest ribbon: a round pleated cockade with a scalloped frill edge, a gold button, and two ties below
@@ -656,7 +656,16 @@ parts.append(blob("RosetteCore", bow_centre + np.array([0, 0, 0.052]), (0.012, 0
 for sx in (1, -1):
     parts.append(tube(f"Tie_{'R' if sx > 0 else 'L'}", bow_centre + np.array([sx * 0.03, -0.10, -0.004]), bow_centre + np.array([sx * 0.11, -0.40, -0.09]),
                       [(0, 0.045), (0.5, 0.050), (0.85, 0.042), (1, 0.004)], 10, 8, single(CHEST), up_hint=(0, 0, 1), flat=(1.0, 0.18), solid="mauve"))
-parts.append(blob("RosetteTop", np.array([0, Y(118) + 0.035, 0.07 + 0.098]), (0.026, 0.026, 0.013), (1, 0, 0), (0, 0, 1), 12, 6, single(NECK), "gold"))
+def _torso_front(yy):
+    prof = sorted(torso_profile); ys = [q[0] for q in prof]
+    return float(np.interp(yy, ys, [q[4] for q in prof])) + float(np.interp(yy, ys, [q[2] for q in prof]))
+_ring_c = np.array([0.0, Y(117), _torso_front(Y(117)) + 0.014])
+parts.append(blob("CollarRing", _ring_c, (0.030, 0.030, 0.013), (1, 0, 0), (0, 0, 1), 14, 6, single(NECK), "gold"))
+parts.append(blob("CollarRingHole", _ring_c + np.array([0.0, 0.0, 0.012]), (0.012, 0.012, 0.005), (1, 0, 0), (0, 0, 1), 10, 4, single(NECK), "collar"))
+for sx in (1, -1):
+    ys_ = [Y(119), Y(123), Y(128)]
+    path = [np.array([sx * (0.012 + 0.028 * k / 2), y_, _torso_front(y_) + 0.012]) for k, y_ in enumerate(ys_)]
+    parts.append(polytube(f"CollarTie_{'R' if sx > 0 else 'L'}", path, [0.016, 0.015, 0.003], 8, single(NECK), "collar", up_hint=(0, 0, 1), flat=(1.0, 0.3)))
 # the small white plate at the waist
 parts.append(tube("Buckle", (0, Y(165), 0.08 + 0.18), (0, Y(165), 0.08 + 0.21), [(0, 0.03), (1, 0.03)], 4, 2, single(SPINE), solid="plate", phase=math.pi / 4))
 
