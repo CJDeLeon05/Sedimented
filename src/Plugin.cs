@@ -196,6 +196,9 @@ namespace Sedimented
         public float attackTime = -1f;   // seconds into the fan swipe, or negative when not attacking
         public bool stunned;             // slumped: chest and head down, arms hanging, fan lowered
         private float slump;
+        private bool wasStunned;
+        private float recover;           // seconds since the stun ended (drives the stand-up ease)
+        private const float RecoverSeconds = 1.4f;
         public const float SwipeLength = 1.3f;
 
         // ---- the fan swipe: keyframes in model space (x = pitch, y = yaw, z = roll), per bone
@@ -276,8 +279,17 @@ namespace Sedimented
             Rot(rib2, Mathf.Sin(t * 2.3f - 0.7f) * 8f, 0f, Mathf.Sin(t * 1.9f - 0.6f) * 7f);
             Rot(upperL, 0f, 0f, breathe * 1.5f);
             Rot(lowerL, Mathf.Sin(t * 0.8f) * 2f, 0f, 0f);
-            // stun: the slump is laid over whatever the idle and swipe produced, in over 0.4 s and back up over 1 s
-            slump = Mathf.MoveTowards(slump, stunned ? 1f : 0f, Time.deltaTime * (stunned ? 2.5f : 1f));
+            // stun: the slump is laid over whatever the idle and swipe produced: down over 0.4 s, up over RecoverSeconds
+            if (stunned && !wasStunned) { Plugin.Log.LogInfo("stun: slump begins (slump " + slump.ToString("0.00") + ")"); }
+            if (!stunned && wasStunned) { recover = 0f; Plugin.Log.LogInfo("stun: over, standing up from slump " + slump.ToString("0.00")); }
+            wasStunned = stunned;
+            if (stunned) slump = Mathf.MoveTowards(slump, 1f, Time.deltaTime * 2.5f);
+            else if (slump > 0f)
+            {
+                recover += Time.deltaTime;
+                slump = Mathf.Min(slump, 1f - Smooth(recover / RecoverSeconds));   // eased stand-up, never faster than the timer
+                if (slump <= 0.001f) { slump = 0f; Plugin.Log.LogInfo("stun: upright after " + recover.ToString("0.00") + " s"); }
+            }
             if (slump > 0.001f)
             {
                 float s = Smooth(slump);
