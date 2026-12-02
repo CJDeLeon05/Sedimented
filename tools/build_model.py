@@ -30,7 +30,7 @@ HEIGHT = 2.9           # metres, floor to top of hair
 UPS = 4                # sprites are used at 4x: Real-ESRGAN output when present, else the vector-style clean-up
 PALETTE = 56           # colours kept per sprite during the clean-up
 ATLAS = 4096
-GUTTER = 6
+GUTTER = 16
 FALLBACK = np.array([0.20, 0.13, 0.22], np.float32)   # dark dress purple for unseen texels
 HAIR_COLOUR = np.array([0.81, 0.79, 0.71], np.float32)   # sampled from the sprite's hair
 HAIR_SHADOW = np.array([0.58, 0.50, 0.47], np.float32)
@@ -814,7 +814,7 @@ rects = {}
 def alloc(name, w, h): rects[name] = [w, h]
 alloc("Skirt", 2048, 1408); alloc("Overskirt", 1024, 448); alloc("Sash", 1024, 96); alloc("SashKnot", 96, 96); alloc("SashTail_R", 96, 192); alloc("SashTail_L", 96, 192); alloc("Torso", 1024, 640); alloc("Face", 768, 512); alloc("Hair", 1024, 640); alloc("HairBun", 512, 256)
 for n in ("UpperArm_R", "LowerArm_R", "UpperArm_L", "LowerArm_L", "SleeveLining_R", "SleeveLining_L"): alloc(n, 512, 320)
-for key in SOLIDS: alloc("solid:" + key, 128, 64)
+for key in SOLIDS: alloc("solid:" + key, 320, 320)   # big enough to survive the coarse mips seen from across a room
 alloc("Ribbon", 64, 512); alloc("FanLeaf", 512, 512)
 FAN_CROP = (42, 215, 0, 100)   # rows r0..r1, cols c0..c1 in the front sprite (fan leaf + streamers)
 fan_h, fan_w = FAN_CROP[1] - FAN_CROP[0], FAN_CROP[3] - FAN_CROP[2]
