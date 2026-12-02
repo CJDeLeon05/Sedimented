@@ -111,9 +111,26 @@ namespace Sedimented
             RenderTexture.ReleaseTemporary(rt);
         }
 
+        private int warmedLevel = -1;
+        private float warmLeft;
+        private RenderTexture warmRt;
+
         private void Update()
         {
             Blackout.Tick();
+            // each new level: draw the atlas off-screen for a few seconds so its full mip chain is on the GPU before she is seen
+            if (Atlas && LevelGenerator.Instance)
+            {
+                int id = LevelGenerator.Instance.GetInstanceID();
+                if (id != warmedLevel) { warmedLevel = id; warmLeft = 4f; }
+                if (warmLeft > 0f)
+                {
+                    warmLeft -= Time.deltaTime;
+                    if (!warmRt) warmRt = new RenderTexture(64, 64, 0);
+                    Graphics.Blit(Atlas, warmRt);
+                    if (warmLeft <= 0f) { warmRt.Release(); Destroy(warmRt); warmRt = null; }
+                }
+            }
             if (ModelPrefab == null || !PreviewKey.Value.IsDown()) return;
             if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
             {
