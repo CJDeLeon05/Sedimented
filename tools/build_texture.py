@@ -319,11 +319,12 @@ height_fill("hair", -(0.7 * _g + 0.25 * _gf).astype(np.float32))
 # ---------------------------------------------------------------- the locks: cream, darker toward the tip, strands running down them
 x0, y0, w, h = rects["lock"]
 U, Vv = np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h)       # V: 0 at the root, 1 at the tip
-k = 0.12 + 0.45 * smooth((Vv - 0.55) / 0.4)
+k = 0.45 * smooth((Vv - 0.45) / 0.45)                                      # the root matches the head beside it; darker toward the tip
 col = HAIR_COLOUR[None, None, :] * (1 - k[..., None]) + HAIR_SHADOW[None, None, :] * k[..., None]
 wave = 0.06 * np.sin(Vv * 9 + U * 4)
-g = np.exp(-((((U * 5 + wave) % 1.0) - 0.5) / 0.13) ** 2); gf = np.exp(-((((U * 19 + wave * 2) % 1.0) - 0.5) / 0.2) ** 2)
-col = col * (1 - 0.14 * g - 0.04 * gf)[..., None] * (1 - 0.22 * smooth((np.abs(U - 0.5) - 0.38) / 0.1))[..., None]
+fade = (0.25 + 0.75 * smooth((Vv - 0.08) / 0.35)) * smooth((0.5 - np.abs(U - 0.5)) / 0.16)   # stripes fade in below the root, out at the edges
+g = np.exp(-((((U * 3 + wave) % 1.0) - 0.5) / 0.16) ** 2) * fade; gf = np.exp(-((((U * 13 + wave * 2) % 1.0) - 0.5) / 0.22) ** 2) * fade
+col = col * (1 - 0.11 * g - 0.03 * gf)[..., None] * (1 - 0.15 * smooth((np.abs(U - 0.5) - 0.40) / 0.08))[..., None]
 rect_fill("lock", col.astype(np.float32)); height_fill("lock", -(0.7 * g + 0.25 * gf).astype(np.float32))
 
 # ---------------------------------------------------------------- face: projected from the sprite over the face grid, as before

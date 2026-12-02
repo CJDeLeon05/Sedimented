@@ -251,6 +251,12 @@ def shade_hair(P, N):
     col = col * (1.0 + 0.03 * np.cos(14 * th) * smooth((P[..., 1] - 2.25) / 0.3))[..., None]
     col = col * (1.0 + 0.04 * np.clip(N[..., 1], 0, 1))[..., None]
     g = hair_strands(P[..., 0], P[..., 1], P[..., 2]); gf = hair_strands(P[..., 0], P[..., 1], P[..., 2], n=47, width=0.20, wave=0.10)
+    # beside a lock the strands run straight down, as the lock's own do, so the two islands meet without a visible change
+    thl = np.arctan2(P[..., 0], P[..., 2] - HAIR_C[2]); dl = np.full(np.shape(thl), 9.0)
+    for tk, yk in _LOCK_THY: dl = np.minimum(dl, np.sqrt(((thl - tk) * 0.30) ** 2 + (P[..., 1] - yk) ** 2))
+    wl = smooth((0.11 - dl) / 0.07)
+    gv = np.exp(-(((((thl * 36 / (2 * np.pi)) + 0.08 * np.sin(5 * P[..., 1])) % 1.0) - 0.5) / 0.14) ** 2)
+    g = g * (1 - wl) + 0.8 * gv * wl; gf = gf * (1 - wl)
     col = col * (1.0 - 0.14 * g - 0.04 * gf)[..., None]              # the gathered strands, and fine streaks between them
     return np.clip(col, 0, 1)
 
@@ -818,13 +824,14 @@ _LOCK_DENSE = _catmull_rom([(*c, w, t) for c, w, t in LOCK], 8)      # (x, y, z,
 LOCK_L = [((-0.15, 2.66, 0.09), 0.060, 0.028), ((-0.245, 2.60, 0.13), 0.074, 0.033),      # rooted inside the hair (no fin at the crown) ((-0.26, 2.47, 0.20), 0.062, 0.028),
           ((-0.24, 2.37, 0.245), 0.042, 0.020), ((-0.215, 2.29, 0.27), 0.016, 0.009), ((-0.20, 2.25, 0.28), 0.003, 0.002)]
 _LOCK_L_DENSE = _catmull_rom([(*c, w, t) for c, w, t in LOCK_L], 8)
+_LOCK_THY = [(math.atan2(float(p[0]), float(p[2]) - HAIR_C[2]), float(p[1])) for p in list(_LOCK_DENSE) + list(_LOCK_L_DENSE)]   # (angle, height) along both locks
 def lock_field(X, Y_, Z):
     """The long lock as one smooth tapered blade: a plain union of many short pieces along a spline (a smooth union
     of a few long pieces bulged at every joint)."""
     d = None
     for dense in (_LOCK_DENSE, _LOCK_L_DENSE):
         for a, b in zip(dense, dense[1:]):
-            s = sd_blade(X, Y_, Z, a[:3], b[:3], a[3], b[3], a[4], b[4], HAIR_C[2])
+            s = sd_blade(X, Y_, Z, a[:3], b[:3], a[3], b[3], a[4] * 0.8, b[4] * 0.8, HAIR_C[2])     # a flatter sheet
             d = s if d is None else np.minimum(d, s)
     return d
 def lock_coords(X, Y_, Z):
@@ -858,7 +865,7 @@ def hair_field(X, Y_, Z):
     d = np.maximum(d, -d_open)
     d = np.maximum(d, -sd_ellipsoid(X, Y_, Z, FACE_C, CAV_R))
     d = np.maximum(d, hair_hem(X, Z) - Y_)                              # the hem: see hair_hem
-    d = smin(d, lock_field(X, Y_, Z), 0.055)
+    d = smin(d, lock_field(X, Y_, Z), 0.075)                        # a soft merge into the hair mass
     d = smin(d, sd_sphere(X, Y_, Z, BUN_C, BUN_R) + 0.004 * bun_strands(X, Y_, Z), 0.04)
     d = np.maximum(d, -sd_sphere(X, Y_, Z, (0.0, 2.17, 0.06), 0.11)) # keep the neck clear
     return d
