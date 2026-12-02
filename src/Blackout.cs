@@ -62,6 +62,8 @@ namespace Sedimented
         }
 
         private static bool caught;
+        /// <summary>The red lock ends with the death: back to the plain dark.</summary>
+        public static void CaughtOver() { caught = false; }
         /// <summary>Someone was detected. The caught player's own screen turns red and lifts so they see her; others get a brief flash.</summary>
         public static void Flash(bool me)
         {

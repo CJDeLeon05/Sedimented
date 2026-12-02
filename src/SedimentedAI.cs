@@ -239,7 +239,7 @@ namespace Sedimented
         {
             if (!caughtPlayer) return;
             caughtLockLeft -= Time.deltaTime;
-            if (caughtLockLeft <= 0f) { caughtPlayer = null; return; }
+            if (caughtLockLeft <= 0f || caughtPlayer.deadSet) { if (caughtPlayer.isLocal) Blackout.CaughtOver(); caughtPlayer = null; return; }
             Vector3 look = LookPoint();
             SemiFunc.PlayerEyesOverride(caughtPlayer, look, 0.1f, gameObject);
             caughtPlayer.OverridePupilSize(2f, 5, 5f, 0.5f, 5f, 0.5f);
@@ -394,7 +394,7 @@ namespace Sedimented
             foreach (PlayerAvatar p in SemiFunc.PlayerGetList())
             {
                 if (p.photonView.ViewID != victimId) continue;
-                caughtPlayer = p; caughtLockLeft = Plugin.DetectedDelay.Value + 3f;      // holds through the death camera
+                caughtPlayer = p; caughtLockLeft = Plugin.DetectedDelay.Value + 1.0f;    // the lock lasts while you are alive and she holds your gaze
                 if (p.isLocal && CameraAim.Instance)
                 {
                     if (p.physGrabber) p.physGrabber.ReleaseObject(-1, 0.5f);
