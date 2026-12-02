@@ -515,6 +515,17 @@ skirt_profile = [
     (Y(366), 0.30, 0.30, 0.30, 0.00),
     (Y(368), 0.00, 0.00, 0.00, 0.00),
 ]
+# the skirt's big vertical creases (generator theta: 0 = back), as the sprite's black lines: irregular, a few deep ones
+CREASES = [(0.15, 0.040, 0.10), (0.70, 0.030, 0.08), (1.30, 0.045, 0.11), (1.95, 0.028, 0.08), (2.50, 0.042, 0.10),
+           (3.05, 0.030, 0.08), (3.65, 0.048, 0.11), (4.25, 0.032, 0.08), (4.85, 0.040, 0.10), (5.45, 0.030, 0.08), (5.95, 0.044, 0.11)]
+def crease_field(th):
+    """Sum of narrow V-grooves at the crease angles: 1 at a crease's centre, 0 between them."""
+    g = 0.0
+    for (a, depth, width) in CREASES:
+        d = np.abs(((th - a + np.pi) % (2 * np.pi)) - np.pi)
+        g = g + (depth / 0.048) * np.exp(-(d / width) ** 2)
+    return g
+
 def skirt_relief(th, yy, r):
     waist = Y(183)
     f = smooth((waist - yy) / (waist - Y(300)))                 # folds grow from the waist down

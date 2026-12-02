@@ -164,9 +164,9 @@ cloth = cloth * (1 - ink[..., None] * 0.85) + np.array([0.05, 0.03, 0.05], np.fl
 uu = (np.arange(w) + 0.5) / w; th_gen = (uu * 2 * math.pi)[None, :]             # generator theta: 0 = back, pi = front
 # fold strokes at the relief troughs, growing downward; wider lower down
 f = smooth((Y(183) - yy) / (Y(183) - Y(300)))
-trough = (np.cos(18 * th_gen + 0.3) + 1.0) / 2.0                                 # 0 at the trough
-stroke = np.clip(1 - trough / (0.05 + 0.05 * f), 0, 1) * f * np.ones((h, 1))
-stroke *= (yy > Y(330)).astype(np.float32) * 0.9 + 0.1
+# the black lines sit in the creases the geometry has: same angles, a stroke that widens lower down
+stroke = np.clip(crease_field(th_gen) * 1.3 - 0.35, 0, 1) * f * np.ones((h, 1))
+stroke *= (yy > Y(332)).astype(np.float32)
 # the pleated bands: a dark line along each stitched ridge, and shadow in every pleat's trough
 for yedge in (Y(332), Y(301)):
     stroke = np.maximum(stroke, np.clip(1 - np.abs(yy - yedge) / 0.010, 0, 1))

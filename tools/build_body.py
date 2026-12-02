@@ -36,9 +36,10 @@ print(f"generator definitions loaded in {time.time() - t0:.0f} s")
 # ---------------------------------------------------------------- fields
 def skirt_relief_v2(th, yy, r):
     """Not a clean bell: the regular folds plus irregular bulges of varying depth, and bigger, uneven ruffle tiers."""
-    base = skirt_relief(th, yy, r)
     f = smooth((Y(183) - yy) / (Y(183) - Y(300)))
-    lumps = 0.040 * f * (np.sin(5.0 * th + 1.1) + 0.6 * np.sin(9.0 * th + 2.3 + 3.0 * yy) + 0.45 * np.sin(14.0 * th - 1.7 * yy + 0.4))
+    base = skirt_relief(th, yy, r) - 0.018 * f * np.cos(18 * th + 0.3)          # drop the even 18-fold ripple
+    lumps = 0.030 * f * (np.sin(5.0 * th + 1.1) + 0.6 * np.sin(9.0 * th + 2.3 + 3.0 * yy) + 0.45 * np.sin(14.0 * th - 1.7 * yy + 0.4))
+    creases = -0.048 * crease_field(th) * f * smooth((yy - Y(332)) / 0.03)       # sharp grooves from the waist to the flounce
     # the hem is pleated: a small frill (rows 300-332) and the main pleated flounce (332-368), both as sharp
     # triangle-wave pleats around the skirt, each band stitched on under a ridge
     tri = lambda k, ph: 2 * np.abs((((k * th + ph) / (2 * math.pi)) % 1.0) - 0.5) - 0.5     # -0.5..0.5, sharp
@@ -46,7 +47,7 @@ def skirt_relief_v2(th, yy, r):
     band2 = smooth((yy - Y(368)) / 0.015) * smooth((Y(333) - yy) / 0.02)
     pleats = 0.032 * band1 * tri(22, 1.2) * (1 + 0.25 * np.sin(3 * th + 0.5)) + 0.055 * band2 * tri(28, 0.3) * (1 + 0.3 * np.sin(3 * th))
     ridge = 0.014 * np.exp(-((yy - Y(332)) / 0.012) ** 2) + 0.010 * np.exp(-((yy - Y(301)) / 0.012) ** 2)
-    return base + lumps + pleats + ridge
+    return base + lumps + pleats + ridge + creases
 
 def lathe_sdf(profile, X, Y_, Z, relief=None):
     prof = sorted(profile, key=lambda r: r[0])
