@@ -43,6 +43,7 @@ namespace Sedimented
         private float walkPhase;
         private Quaternion facing = Quaternion.identity;
         private Transform headBone;
+        private float attackClock;
         private PlayerAvatar caughtPlayer;      // whoever she detected, while the lock lasts
         private float caughtLockLeft;
         private bool facingSet;
@@ -173,9 +174,10 @@ namespace Sedimented
 
                 case State.Attack:
                     // she stops, winds up, and sweeps; the hit lands part-way through if you are still in reach
-                    if (Impulse()) { stateTimer = 1.3f; hitCooldown = 2.2f; enemy.NavMeshAgent.Stop(1.3f); }
+                    if (Impulse()) { stateTimer = SedimentedIdle.SwipeLength; hitCooldown = 2.2f; enemy.NavMeshAgent.Stop(SedimentedIdle.SwipeLength); }
                     enemy.NavMeshAgent.Stop(0.3f);
-                    if (stateTimer > 0.75f && (stateTimer -= Time.deltaTime) <= 0.75f && Alive(target) && Vector3.Distance(transform.position, target.transform.position) < AttackRange + 0.6f)
+                    // the hit lands at the low point of the arc (0.7 s in), so it reaches a crouching player too
+                    if (stateTimer > 0.6f && (stateTimer -= Time.deltaTime) <= 0.6f && Alive(target) && Vector3.Distance(transform.position, target.transform.position) < AttackRange + 0.6f)
                         target.playerHealth.HurtOther(Plugin.TouchDamage.Value, transform.position, false, SemiFunc.EnemyGetIndex(enemy));
                     else stateTimer -= Time.deltaTime;
                     if (stateTimer <= 0f) Set(Alive(target) ? State.Chase : State.Roam);
@@ -306,7 +308,8 @@ namespace Sedimented
             float speed = (p - lastPos).magnitude / Mathf.Max(Time.deltaTime, 1e-4f);
             lastPos = p;
             idle.frozen = state == State.Shh || state == State.Blackout || state == State.Dead;
-            idle.attacking = state == State.Attack;
+            attackClock = state == State.Attack ? attackClock + Time.deltaTime : 0f;
+            idle.attackTime = state == State.Attack ? attackClock : -1f;
             idle.walk = Mathf.Clamp01(speed / 2.5f);
         }
 

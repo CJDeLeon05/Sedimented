@@ -172,8 +172,41 @@ namespace Sedimented
         private float t;
         public bool frozen;      // red light: she holds perfectly still
         public float walk;       // 0..1, how fast she is walking (drives the skirt sway)
-        public bool attacking;   // placeholder sweep with the fan arm until a real animation exists
-        private float swing;
+        public float attackTime = -1f;   // seconds into the fan swipe, or negative when not attacking
+        public const float SwipeLength = 1.3f;
+
+        // ---- the fan swipe: keyframes in model space (x = pitch, y = yaw, z = roll), per bone
+        private struct Key { public float t; public Vector3 chest, spine, hips, upper, lower, hand, head; }
+        private static readonly Key[] Swipe =
+        {
+            // rest
+            new Key { t = 0.00f },
+            // wind-up: twist away, lean back, fan arm drawn up and back over the shoulder
+            new Key { t = 0.42f, chest = new Vector3(-12f, 28f, 0f), spine = new Vector3(-4f, 10f, 0f), hips = new Vector3(0f, 6f, 0f),
+                      upper = new Vector3(40f, 0f, 75f), lower = new Vector3(-20f, 0f, 0f), hand = new Vector3(-20f, 0f, 0f), head = new Vector3(-5f, -20f, 0f) },
+            // mid-strike: lunge forward, arm straightening as it comes over
+            new Key { t = 0.58f, chest = new Vector3(28f, -8f, 0f), spine = new Vector3(10f, -4f, 0f), hips = new Vector3(4f, -4f, 0f),
+                      upper = new Vector3(-25f, 0f, 20f), lower = new Vector3(120f, 0f, 0f), hand = new Vector3(10f, 0f, 0f), head = new Vector3(15f, 5f, 0f) },
+            // low point: chest down, straight arm sweeping low across to her left
+            new Key { t = 0.74f, chest = new Vector3(38f, -36f, 0f), spine = new Vector3(14f, -12f, 0f), hips = new Vector3(6f, -8f, 0f),
+                      upper = new Vector3(-62f, 0f, -42f), lower = new Vector3(150f, 0f, 0f), hand = new Vector3(25f, 0f, 0f), head = new Vector3(20f, 15f, 0f) },
+            // follow-through, then back to rest
+            new Key { t = 0.92f, chest = new Vector3(22f, -30f, 0f), spine = new Vector3(8f, -10f, 0f), hips = new Vector3(3f, -6f, 0f),
+                      upper = new Vector3(-40f, 0f, -30f), lower = new Vector3(110f, 0f, 0f), hand = new Vector3(10f, 0f, 0f), head = new Vector3(10f, 10f, 0f) },
+            new Key { t = SwipeLength },
+        };
+        private static float Smooth(float x) { x = Mathf.Clamp01(x); return x * x * (3f - 2f * x); }
+        private static Vector3 Sample(float t, System.Func<Key, Vector3> pick)
+        {
+            for (int i = 0; i < Swipe.Length - 1; i++)
+            {
+                if (t > Swipe[i + 1].t) continue;
+                float f = Smooth((t - Swipe[i].t) / Mathf.Max(1e-4f, Swipe[i + 1].t - Swipe[i].t));
+                return Vector3.Lerp(pick(Swipe[i]), pick(Swipe[i + 1]), f);
+            }
+            return Vector3.zero;
+        }
+        private static void Blend(Transform b, Vector3 idle, Vector3 pose, float w) { if (b != null) b.localRotation = Quaternion.Slerp(Quaternion.Euler(idle), Quaternion.Euler(pose), w); }
 
         private void Start()
         {
@@ -198,21 +231,22 @@ namespace Sedimented
             t += Time.deltaTime * (1f + walk * 1.5f);
             float sway = Mathf.Sin(t * 1.1f) * (1f + walk * 1.2f);   // slow side-to-side, bigger while walking
             float breathe = Mathf.Sin(t * 1.7f);
-            Rot(hips, 0f, 0f, sway * 2.5f);
+            // the swipe crossfades over the idle motion: in over 0.12 s, out over the last 0.3 s
+            float at = attackTime; float w = 0f;
+            if (at >= 0f && at <= SwipeLength) w = Smooth(at / 0.12f) * Smooth((SwipeLength - at) / 0.3f);
+            Blend(hips, new Vector3(0f, 0f, sway * 2.5f), Sample(at, k => k.hips), w);
             Rot(skirt1, 0f, 0f, -sway * 1.5f);
             Rot(skirt2, 0f, 0f, -Mathf.Sin(t * 1.1f - 0.5f) * 1.5f);
             Rot(skirt3, 0f, 0f, -Mathf.Sin(t * 1.1f - 1.0f) * 1.0f);
-            Rot(spine, breathe * 1.0f, 0f, -sway * 1.0f);
-            Rot(chest, breathe * 1.5f, 0f, 0f);
-            Rot(head, Mathf.Sin(t * 0.7f) * 3f, Mathf.Sin(t * 0.45f) * 10f, -sway * 2f);
+            Blend(spine, new Vector3(breathe * 1.0f, 0f, -sway * 1.0f), Sample(at, k => k.spine), w);
+            Blend(chest, new Vector3(breathe * 1.5f, 0f, 0f), Sample(at, k => k.chest), w);
+            Blend(head, new Vector3(Mathf.Sin(t * 0.7f) * 3f, Mathf.Sin(t * 0.45f) * 10f, -sway * 2f), Sample(at, k => k.head), w);
             Rot(bun, 0f, 0f, Mathf.Sin(t * 1.1f - 0.6f) * 3f);
-            // fan: small wrist flicks plus a slow arm drift
+            // fan arm: small wrist flicks plus a slow drift at rest; the swipe keys take over while attacking
             float flick = Mathf.Sin(t * 4.5f) * 6f;
-            swing = Mathf.MoveTowards(swing, attacking ? 1f : 0f, Time.deltaTime * (attacking ? 2.2f : 3f));
-            float arc = Mathf.Sin(swing * Mathf.PI) * 70f;                       // out to the side and back across
-            Rot(upperR, Mathf.Sin(t * 0.9f) * 3f - arc * 0.4f, -arc * 0.8f, Mathf.Sin(t * 0.6f) * 3f + arc * 0.3f);
-            Rot(lowerR, 0f, 0f, Mathf.Sin(t * 0.9f + 1f) * 4f - arc * 0.3f);
-            Rot(handR, flick, 0f, flick * 0.5f);
+            Blend(upperR, new Vector3(Mathf.Sin(t * 0.9f) * 3f, 0f, Mathf.Sin(t * 0.6f) * 3f), Sample(at, k => k.upper), w);
+            Blend(lowerR, new Vector3(0f, 0f, Mathf.Sin(t * 0.9f + 1f) * 4f), Sample(at, k => k.lower), w);
+            Blend(handR, new Vector3(flick, 0f, flick * 0.5f), Sample(at, k => k.hand), w);
             Rot(fan, 0f, Mathf.Sin(t * 4.5f + 0.4f) * 5f, 0f);
             Rot(rib1, Mathf.Sin(t * 2.3f) * 6f, 0f, Mathf.Sin(t * 1.9f) * 5f);
             Rot(rib2, Mathf.Sin(t * 2.3f - 0.7f) * 8f, 0f, Mathf.Sin(t * 1.9f - 0.6f) * 7f);
