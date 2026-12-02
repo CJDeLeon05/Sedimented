@@ -19,8 +19,8 @@ ATLAS = os.path.join(ROOT, "model", "sedimented_atlas.png")
 BLEND = os.path.join(HERE, "sedimented.blend")
 RENDERS = os.path.join(HERE, "renders")
 
-def to_blender(v):            # model (x, y up, z fwd) -> blender (x, -z, y)
-    return (v[0], -v[2], v[1])
+def to_blender(v):            # model is left-handed like Unity (x right, y up, z fwd) -> blender right-handed (-x, -z, y)
+    return (-v[0], -v[2], v[1])
 
 def clear_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -30,7 +30,7 @@ def cmd_import():
     with open(MODEL) as f: m = json.load(f)
     nv = len(m["v"]) // 3
     verts = [to_blender((m["v"][i*3], m["v"][i*3+1], m["v"][i*3+2])) for i in range(nv)]
-    faces = [(m["tri"][i], m["tri"][i+1], m["tri"][i+2]) for i in range(0, len(m["tri"]), 3)]
+    faces = [(m["tri"][i], m["tri"][i+2], m["tri"][i+1]) for i in range(0, len(m["tri"]), 3)]
     mesh = bpy.data.meshes.new("Sedimented")
     mesh.from_pydata(verts, [], faces)
     mesh.validate(clean_customdata=False)
@@ -87,7 +87,7 @@ BLEND2 = os.path.join(HERE, "sedimented_v2.blend")
 def build_object(name, m, idx_range=None):
     nv = len(m["v"]) // 3
     verts = [to_blender((m["v"][i*3], m["v"][i*3+1], m["v"][i*3+2])) for i in range(nv)]
-    faces = [(m["tri"][i], m["tri"][i+1], m["tri"][i+2]) for i in range(0, len(m["tri"]), 3)]
+    faces = [(m["tri"][i], m["tri"][i+2], m["tri"][i+1]) for i in range(0, len(m["tri"]), 3)]
     mesh = bpy.data.meshes.new(name); mesh.from_pydata(verts, [], faces); mesh.validate(clean_customdata=False)
     uv = mesh.uv_layers.new(name="UVMap")
     for poly in mesh.polygons:
@@ -177,7 +177,7 @@ def cmd_render(views=("front", "threequarter", "left", "back"), prefix="preview"
     cam = bpy.data.objects.new("Cam", cam_data); scene.collection.objects.link(cam); scene.camera = cam
     os.makedirs(RENDERS, exist_ok=True)
     centre = Vector((0, 0, 1.45))
-    yaws = {"front": 0, "threequarter": 35, "left": 90, "back": 180, "right": -90}
+    yaws = {"front": 0, "threequarter": -35, "left": -90, "back": 180, "right": 90}
     for v in views:
         yaw = math.radians(yaws[v])
         # the model faces -Y in Blender; the front camera sits at -Y looking +Y

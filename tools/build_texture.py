@@ -167,10 +167,13 @@ f = smooth((Y(183) - yy) / (Y(183) - Y(300)))
 trough = (np.cos(18 * th_gen + 0.3) + 1.0) / 2.0                                 # 0 at the trough
 stroke = np.clip(1 - trough / (0.05 + 0.05 * f), 0, 1) * f * np.ones((h, 1))
 stroke *= (yy > Y(330)).astype(np.float32) * 0.9 + 0.1
-# tier edges: a scalloped dark line at the two ruffle boundaries, and the hem
-for yedge, k, amp in ((Y(332), 11, 0.03), (Y(360), 13, 0.035), (Y(300), 7, 0.012)):
-    edge_y = yedge + amp * np.abs(np.sin(k * th_gen + 0.4))
-    stroke = np.maximum(stroke, np.clip(1 - np.abs(yy - edge_y) / 0.012, 0, 1))
+# the pleated bands: a dark line along each stitched ridge, and shadow in every pleat's trough
+for yedge in (Y(332), Y(301)):
+    stroke = np.maximum(stroke, np.clip(1 - np.abs(yy - yedge) / 0.010, 0, 1))
+tri = lambda k, ph: 2 * np.abs((((k * th_gen + ph) / (2 * math.pi)) % 1.0) - 0.5)        # 0 at the trough, 1 at the crest
+band1 = ((yy < Y(302)) & (yy > Y(332))).astype(np.float32); band2 = ((yy < Y(333)) & (yy > Y(368))).astype(np.float32)
+pleat_shadow = band1 * np.clip(1 - tri(22, 1.2) / 0.22, 0, 1) + band2 * np.clip(1 - tri(28, 0.3) / 0.22, 0, 1)
+stroke = np.maximum(stroke, pleat_shadow * 0.8)
 # bustle gathers at the back: a few vertical strokes fading toward the sides
 back = np.clip(np.cos(th_gen), 0, None) ** 2
 gather = np.clip(1 - ((np.cos(5 * th_gen) + 1) / 2) / 0.06, 0, 1) * back * smooth((yy - Y(300)) / 0.2) * smooth((Y(240) - yy) / 0.1)
@@ -231,7 +234,9 @@ for dec in DECALS:
 # ---------------------------------------------------------------- sleeves: patchwork plus the sprite's upper-arm patches
 for tag in ("R", "L"):
     x0, y0, w, h = rects["sleeve_" + tag]
-    cloth = stains(h, w, 1.2, 0.9, 31 if tag == "R" else 37, WHITE, LILAC, INDIGO, 0.34, cells_m=0.24)
+    # the fan arm (her right) carries the dark indigo stain at the shoulder, the other arm the lilac one
+    cloth = (stains(h, w, 1.2, 0.9, 31, WHITE, INDIGO, INDIGO * 0.8, 0.30, cells_m=0.26) if tag == "R"
+             else stains(h, w, 1.2, 0.9, 37, WHITE, LILAC, VIOLET, 0.32, cells_m=0.24))
     # a fold line where the puff meets the forearm cone (t ~ 0.5 of the island), and the open cuff's inside darker
     vv = 1.0 - (np.arange(h) + 0.5) / h
     line = np.clip(1 - np.abs(vv - 0.02) / 0.02, 0, 1)[:, None] * np.ones((1, w))
