@@ -107,7 +107,7 @@ def cmd_render(views=("front", "threequarter", "left", "back"), prefix="preview"
         # the model faces -Y in Blender; the front camera sits at -Y looking +Y
         d = Vector((math.sin(yaw), -math.cos(yaw), 0)) * 10
         cam.location = centre + d
-        cam.rotation_euler = (-d).to_track_quat("-Z", "Z").to_euler()
+        cam.rotation_euler = (math.radians(90), 0, yaw)      # level camera looking at the centre
         scene.render.filepath = os.path.join(RENDERS, f"{prefix}_{v}.png")
         bpy.ops.render.render(write_still=True)
     print("rendered:", ", ".join(views))
