@@ -663,12 +663,12 @@ for sx in (1, -1):
 def _torso_front(yy):
     prof = sorted(torso_profile); ys = [q[0] for q in prof]
     return float(np.interp(yy, ys, [q[4] for q in prof])) + float(np.interp(yy, ys, [q[2] for q in prof]))
-_ring_c = np.array([0.0, Y(122.5), _torso_front(Y(122.5)) + 0.02])     # below the collar's base, clear of the cone
+_ring_c = np.array([0.0, Y(121.5), _torso_front(Y(121.5)) + 0.02])     # just below the collar's base, clear of the cone
 parts.append(blob("CollarRing", _ring_c, (0.030, 0.030, 0.013), (1, 0, 0), (0, 0, 1), 14, 6, single(NECK), "gold"))
 parts.append(blob("CollarRingHole", _ring_c + np.array([0.0, 0.0, 0.012]), (0.012, 0.012, 0.005), (1, 0, 0), (0, 0, 1), 10, 4, single(NECK), "collar"))
 for sx in (1, -1):
-    ys_ = [Y(124.5), Y(128), Y(133)]
-    path = [np.array([sx * (0.012 + 0.028 * k / 2), y_, _torso_front(y_) + 0.012]) for k, y_ in enumerate(ys_)]
+    ys_ = [Y(123), Y(125.5), Y(128)]                                    # short: they end above the cockade's rim
+    path = [np.array([sx * (0.015 + 0.055 * k / 2), y_, _torso_front(y_) + 0.012]) for k, y_ in enumerate(ys_)]   # spread like wings
     parts.append(polytube(f"CollarTie_{'R' if sx > 0 else 'L'}", path, [0.016, 0.015, 0.003], 8, single(NECK), "collar", up_hint=(0, 0, 1), flat=(1.0, 0.3)))
 # the small white plate at the waist
 parts.append(tube("Buckle", (0, Y(165), 0.08 + 0.18), (0, Y(165), 0.08 + 0.21), [(0, 0.03), (1, 0.03)], 4, 2, single(SPINE), solid="plate", phase=math.pi / 4))
