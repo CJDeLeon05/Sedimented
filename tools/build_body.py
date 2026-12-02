@@ -39,7 +39,7 @@ def skirt_relief_v2(th, yy, r):
     f = smooth((Y(183) - yy) / (Y(183) - Y(300)))
     base = skirt_relief(th, yy, r) - 0.018 * f * np.cos(18 * th + 0.3)          # drop the even 18-fold ripple
     lumps = 0.030 * f * (np.sin(5.0 * th + 1.1) + 0.6 * np.sin(9.0 * th + 2.3 + 3.0 * yy) + 0.45 * np.sin(14.0 * th - 1.7 * yy + 0.4))
-    creases = -0.048 * crease_field(th) * f * smooth((yy - Y(332)) / 0.03)       # sharp grooves from the waist to the flounce
+    creases = -0.048 * crease_field(th) * smooth((Y(235) - yy) / 0.25) * smooth((yy - Y(332)) / 0.03)   # grooves from below the drape to the flounce
     # the hem is pleated: a small frill (rows 300-332) and the main pleated flounce (332-368), both as sharp
     # triangle-wave pleats around the skirt, each band stitched on under a ridge
     tri = lambda k, ph: 2 * np.abs((((k * th + ph) / (2 * math.pi)) % 1.0) - 0.5) - 0.5     # -0.5..0.5, sharp

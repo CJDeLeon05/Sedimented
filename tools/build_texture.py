@@ -148,7 +148,7 @@ ruffle = stains(h, w, 2.6, SKIRT_TOP, 17, HEM, VIOLET, VIOLET * 0.8, 0.18, cells
 # the lilac bleeds up into the white along a hard, uneven border: tongues of lilac reach up, islands of each
 # colour sit across the line, and the border is inked like every other patch edge
 u_line = (np.arange(w) + 0.5) / w
-border = Y(248) + 0.10 * (np.sin(u_line * 2 * math.pi * 3 + 0.4) + 0.6 * np.sin(u_line * 2 * math.pi * 7 + 2.0) + 0.4 * np.sin(u_line * 2 * math.pi * 13 + 1.1)) / 2
+border = Y(272) + 0.09 * (np.sin(u_line * 2 * math.pi * 3 + 0.4) + 0.6 * np.sin(u_line * 2 * math.pi * 7 + 2.0) + 0.4 * np.sin(u_line * 2 * math.pi * 13 + 1.1)) / 2
 wob = value_noise(h, w, 6, 14, 71) - 0.5
 is_upper = (yy > border[None, :] + 0.12 * wob)
 cloth = np.where(is_upper[..., None], upper, lower)
@@ -165,7 +165,7 @@ uu = (np.arange(w) + 0.5) / w; th_gen = (uu * 2 * math.pi)[None, :]             
 # fold strokes at the relief troughs, growing downward; wider lower down
 f = smooth((Y(183) - yy) / (Y(183) - Y(300)))
 # the black lines sit in the creases the geometry has: same angles, a stroke that widens lower down
-stroke = np.clip(crease_field(th_gen) * 1.3 - 0.35, 0, 1) * f * np.ones((h, 1))
+stroke = np.clip(crease_field(th_gen) * 1.3 - 0.35, 0, 1) * smooth((Y(238) - yy) / 0.22) * np.ones((1, w))
 stroke *= (yy > Y(332)).astype(np.float32)
 # the pleated bands: a dark line along each stitched ridge, and shadow in every pleat's trough
 for yedge in (Y(332), Y(301)):

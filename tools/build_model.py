@@ -500,8 +500,9 @@ def tube_weights(b_start, b_end, blend_from=0.8):
 parts = []
 skirt_profile = [
     (Y(179), 0.00, 0.00, 0.00, 0.03),      # closed at the waist so you can't see down into the skirt from behind
-    (Y(181), 0.20, 0.19, 0.13, 0.03),
-    (Y(183), 0.23, 0.22, 0.16, 0.02),
+    (Y(181), 0.14, 0.12, 0.11, 0.03),
+    (Y(184), 0.17, 0.15, 0.14, 0.02),
+    (Y(192), 0.27, 0.25, 0.30, 0.00),
     (Y(200), 0.37, 0.36, 0.50, 0.00),
     (Y(220), 0.52, 0.50, 0.60, 0.00),
     (Y(250), 0.52, 0.50, 0.56, 0.00),
@@ -584,8 +585,9 @@ for sx in (1, -1):
 # ----------------------------------------------------------------------------- torso + collar + bow
 torso_profile = [
     (Y(189), 0.02, 0.02, 0.02, 0.08),
-    (Y(185), 0.21, 0.20, 0.14, 0.08),
-    (Y(165), 0.18, 0.18, 0.14, 0.08),
+    (Y(185), 0.13, 0.11, 0.10, 0.08),
+    (Y(170), 0.14, 0.12, 0.11, 0.08),
+    (Y(155), 0.18, 0.17, 0.14, 0.08),
     (Y(145), 0.21, 0.20, 0.15, 0.08),
     (Y(128), 0.25, 0.20, 0.16, 0.08),
     (Y(118), 0.22, 0.18, 0.15, 0.08),
@@ -632,16 +634,16 @@ def cockade(name, centre, R, segs, rows, weight_fn, solid):
     part = Part(name, P, N, weight_fn, "limb", solid); part.tube_t = np.linspace(0.3, 1.0, rows + 1)
     return part
 bow_centre = np.array([0.0, BOW_Y, BOW_Z])
-parts.append(cockade("Cockade", bow_centre, 0.115, 72, 8, single(CHEST), "mauve"))
+parts.append(cockade("Cockade", bow_centre, 0.155, 84, 8, single(CHEST), "mauve"))
 for k in range(6):   # the dark seams between the six segments
     a = math.pi / 3 * k + math.pi / 6
-    parts.append(tube(f"CockadeSeam{k}", bow_centre + np.array([0, 0, 0.026]), bow_centre + np.array([0.112 * math.cos(a), 0.112 * math.sin(a), 0.006]),
+    parts.append(tube(f"CockadeSeam{k}", bow_centre + np.array([0, 0, 0.026]), bow_centre + np.array([0.150 * math.cos(a), 0.150 * math.sin(a), 0.006]),
                       [(0, 0.004), (1, 0.005)], 5, 2, single(CHEST), up_hint=(0, 0, 1), solid="mauve_dk"))
 parts.append(blob("Rosette", bow_centre + np.array([0, 0, 0.034]), (0.032, 0.032, 0.016), (1, 0, 0), (0, 0, 1), 16, 8, single(CHEST), "gold"))
 parts.append(blob("RosetteCore", bow_centre + np.array([0, 0, 0.052]), (0.012, 0.012, 0.008), (1, 0, 0), (0, 0, 1), 10, 6, single(CHEST), "mauve"))
 for sx in (1, -1):
-    parts.append(tube(f"Tie_{'R' if sx > 0 else 'L'}", bow_centre + np.array([sx * 0.02, -0.07, -0.004]), bow_centre + np.array([sx * 0.12, -0.24, 0.0]),
-                      [(0, 0.030), (0.5, 0.034), (0.85, 0.030), (1, 0.003)], 10, 8, single(CHEST), up_hint=(0, 0, 1), flat=(1.0, 0.18), solid="mauve"))
+    parts.append(tube(f"Tie_{'R' if sx > 0 else 'L'}", bow_centre + np.array([sx * 0.03, -0.10, -0.004]), bow_centre + np.array([sx * 0.11, -0.42, -0.02]),
+                      [(0, 0.045), (0.5, 0.050), (0.85, 0.042), (1, 0.004)], 10, 8, single(CHEST), up_hint=(0, 0, 1), flat=(1.0, 0.18), solid="mauve"))
 parts.append(blob("RosetteTop", np.array([0, Y(118), 0.08 + 0.18 + 0.025]), (0.028, 0.028, 0.014), (1, 0, 0), (0, 0, 1), 12, 6, single(NECK), "gold"))
 # the small white plate at the waist
 parts.append(tube("Buckle", (0, Y(165), 0.08 + 0.18), (0, Y(165), 0.08 + 0.21), [(0, 0.03), (1, 0.03)], 4, 2, single(SPINE), solid="plate", phase=math.pi / 4))
