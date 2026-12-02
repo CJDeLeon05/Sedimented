@@ -250,6 +250,8 @@ def shade_hair(P, N):
     col = HAIR_COLOUR[None, None, :] * (1 - k[..., None]) + HAIR_SHADOW[None, None, :] * k[..., None]
     col = col * (1.0 + 0.03 * np.cos(14 * th) * smooth((P[..., 1] - 2.25) / 0.3))[..., None]
     col = col * (1.0 + 0.04 * np.clip(N[..., 1], 0, 1))[..., None]
+    g = hair_strands(P[..., 0], P[..., 1], P[..., 2]); gf = hair_strands(P[..., 0], P[..., 1], P[..., 2], n=47, width=0.20, wave=0.10)
+    col = col * (1.0 - 0.17 * g - 0.05 * gf)[..., None]              # the gathered strands, and fine streaks between them
     return np.clip(col, 0, 1)
 
 def shade(P, N, variant):
@@ -769,19 +771,70 @@ def sd_capsule(X, Y_, Z, a, b, ra, rb):
 HAIR_C = (0.0, 2.49, 0.05); HAIR_R = (0.30, 0.335, 0.31)
 FACE_C = (0.0, fcy, 0.14); CAV_R = (0.255, 0.31, 0.21)          # cavity around the face: ~4 cm of hair wall outside it
 BUN_C = (0.23, 2.74, -0.04); BUN_R = 0.10
+# the hair is gathered to the bun: strands sweep over the head and meet there, like meridians at a pole
+_bp = unit(np.array(BUN_C, np.float32) - np.array(HAIR_C, np.float32)); _be1 = unit(np.cross(_bp, (0, 1, 0))); _be2 = np.cross(_bp, _be1)
+def hair_strands(X, Y_, Z, n=9, width=0.11, wave=0.10):
+    """0..1 groove mask of n strands converging on the bun, from the direction of (X, Y, Z) seen from the head's centre.
+    Fades out at the bun (where they meet), at the far point opposite it, and over the brow."""
+    vx = X - HAIR_C[0]; vy = Y_ - HAIR_C[1]; vz = Z - HAIR_C[2]
+    L = np.maximum(np.sqrt(vx * vx + vy * vy + vz * vz), 1e-6); vx = vx / L; vy = vy / L; vz = vz / L
+    cp = vx * _bp[0] + vy * _bp[1] + vz * _bp[2]
+    az = np.arctan2(vx * _be2[0] + vy * _be2[1] + vz * _be2[2], vx * _be1[0] + vy * _be1[1] + vz * _be1[2])
+    psi = np.arccos(np.clip(cp, -1, 1))
+    az = az + wave * np.sin(2.0 * psi + 3.0 * az)                       # a gentle sweep, not ruler-straight
+    m = ((az * n / (2 * np.pi)) % 1.0) - 0.5
+    g = np.exp(-(m / width) ** 2)
+    g = g * smooth((psi - 0.32) / 0.25) * smooth((2.45 - psi) / 0.35)
+    g = g * (1 - 0.8 * smooth((vz - 0.35) / 0.3) * smooth((vy - 0.1) / 0.3))    # faint over the brow (the front is +z)
+    return g
+def bun_strands(X, Y_, Z, n=7, width=0.14):
+    """The knot's own creases: lines over the bun from where it is tied, round to its far side."""
+    vx = X - BUN_C[0]; vy = Y_ - BUN_C[1]; vz = Z - BUN_C[2]
+    L = np.maximum(np.sqrt(vx * vx + vy * vy + vz * vz), 1e-6); vx = vx / L; vy = vy / L; vz = vz / L
+    az = np.arctan2(vx * _be2[0] + vy * _be2[1] + vz * _be2[2], vx * _be1[0] + vy * _be1[1] + vz * _be1[2])
+    psi = np.arccos(np.clip(vx * _bp[0] + vy * _bp[1] + vz * _bp[2], -1, 1))
+    m = ((az * n / (2 * np.pi)) % 1.0) - 0.5
+    return np.exp(-(m / width) ** 2) * smooth((psi - 0.45) / 0.3) * smooth((2.7 - psi) / 0.3)
+def hair_hem(X, Z):
+    """Height of the hair's lower edge round the head: the jaw at the sides, two points hanging at the back corners
+    with a V up at the nape between them, and her left front fringe short, ending in a point at mouth level."""
+    th = np.arctan2(X, -(Z - HAIR_C[2]))                                 # 0 = back, +-pi = front, + = her right
+    y = 2.17 + 0.05 * np.exp(-(th / 0.35) ** 2) - 0.07 * np.exp(-((np.abs(th) - 0.85) / 0.30) ** 2)
+    left_front = smooth((-th - 1.25) / 0.25) * smooth((2.95 + th) / 0.2)
+    tip = np.clip(1 - np.abs(th + 2.0) / 0.55, 0, 1)
+    return y + left_front * (0.17 - 0.08 * tip)
 # her right: a flat lock lying on the cheek, wide along the hair and thin across it, curving forward to a point past the jaw
 LOCK = [((0.17, 2.74, 0.06), 0.070, 0.030), ((0.245, 2.60, 0.13), 0.075, 0.034), ((0.26, 2.44, 0.21), 0.070, 0.032), ((0.245, 2.30, 0.26), 0.058, 0.026),
         ((0.225, 2.17, 0.29), 0.040, 0.018), ((0.20, 2.06, 0.31), 0.022, 0.011), ((0.175, 1.97, 0.325), 0.004, 0.003)]
+def _catmull_rom(pts, sub):
+    """Points on a Catmull-Rom spline through pts (each a tuple of numbers), sub samples per span."""
+    P = np.array(pts, np.float64); n = len(P); out = []
+    for i in range(n - 1):
+        p0 = P[max(i - 1, 0)]; p1 = P[i]; p2 = P[i + 1]; p3 = P[min(i + 2, n - 1)]
+        for t in np.linspace(0, 1, sub, endpoint=False):
+            out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
+    out.append(P[-1]); return np.array(out)
+_LOCK_DENSE = _catmull_rom([(*c, w, t) for c, w, t in LOCK], 8)      # (x, y, z, width, thickness) along one smooth curve
+def lock_field(X, Y_, Z):
+    """The long lock as one smooth tapered blade: a plain union of many short pieces along a spline (a smooth union
+    of a few long pieces bulged at every joint)."""
+    d = None
+    for a, b in zip(_LOCK_DENSE, _LOCK_DENSE[1:]):
+        s = sd_blade(X, Y_, Z, a[:3], b[:3], a[3], b[3], a[4], b[4], HAIR_C[2])
+        d = s if d is None else np.minimum(d, s)
+    return d
 def hair_field(X, Y_, Z):
-    d = sd_ellipsoid(X, Y_, Z, HAIR_C, HAIR_R)
+    d = sd_ellipsoid(X, Y_, Z, HAIR_C, HAIR_R) + 0.006 * hair_strands(X, Y_, Z)     # grooves where the strands gather
     # the face window: an arch, narrow at the brow and widening down to the jaw, open to the front
-    w = 0.12 + 0.15 * smooth((2.66 - Y_) / 0.30)
-    d_open = np.maximum.reduce([0.12 - Z, np.abs(X) - w, Y_ - 2.66])
+    # the hairline is an arch (measured on the sprite: 2.70 m at the centre, 2.57 at the temples 19 cm out), and the
+    # window widens from 19 cm half-width at the temples to 27 cm at the jaw
+    w = 0.27 - 0.08 * smooth((Y_ - 2.40) / 0.30)
+    d_open = np.maximum.reduce([0.12 - Z, np.abs(X) - w, Y_ - (2.70 - 3.8 * X * X)])
     d = np.maximum(d, -d_open)
     d = np.maximum(d, -sd_ellipsoid(X, Y_, Z, FACE_C, CAV_R))
-    d = np.maximum(d, 2.17 - Y_)                                       # hem at the jaw all round
-    for (c0, w0, t0), (c1, w1, t1) in zip(LOCK, LOCK[1:]): d = smin(d, sd_blade(X, Y_, Z, c0, c1, w0, w1, t0, t1, HAIR_C[2]), 0.055)
-    d = smin(d, sd_sphere(X, Y_, Z, BUN_C, BUN_R), 0.04)
+    d = np.maximum(d, hair_hem(X, Z) - Y_)                              # the hem: see hair_hem
+    d = smin(d, lock_field(X, Y_, Z), 0.055)
+    d = smin(d, sd_sphere(X, Y_, Z, BUN_C, BUN_R) + 0.004 * bun_strands(X, Y_, Z), 0.04)
     d = np.maximum(d, -sd_sphere(X, Y_, Z, (0.0, 2.17, 0.06), 0.11)) # keep the neck clear
     return d
 _hv, _hf, _hn = sdf_mesh(hair_field, (-0.42, 1.95, -0.40), (0.42, 2.95, 0.42), 0.009)

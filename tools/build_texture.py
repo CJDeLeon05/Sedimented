@@ -309,8 +309,12 @@ rect_fill("sash", band)
 x0, y0, w, h = rects["hair"]
 uu = (np.arange(w) + 0.5) / w; vv = 1.0 - (np.arange(h) + 0.5) / h
 U, V = np.meshgrid(uu, vv); th = U * 2 * math.pi - math.pi; yy = 1.95 + V * (2.95 - 1.95)
-P = np.stack([0.30 * np.sin(th), yy, HAIR_C[2] + 0.30 * np.cos(th)], -1); N = np.stack([np.sin(th), 0 * th, np.cos(th)], -1)
-rect_fill("hair", shade_hair(P, N))
+_f = np.sqrt(np.clip(1 - ((yy - HAIR_C[1]) / HAIR_R[1]) ** 2, 0.02, 1))
+P = np.stack([HAIR_R[0] * _f * np.sin(th), yy, HAIR_C[2] + HAIR_R[2] * _f * np.cos(th)], -1); N = np.stack([np.sin(th), 0 * th, np.cos(th)], -1)
+_hair = shade_hair(P, N) * (0.97 + 0.06 * value_noise(h, w, 9, 17, 23))[..., None]
+rect_fill("hair", _hair)
+_g = hair_strands(P[..., 0], P[..., 1], P[..., 2]); _gf = hair_strands(P[..., 0], P[..., 1], P[..., 2], n=47, width=0.20, wave=0.10)
+height_fill("hair", -(0.7 * _g + 0.25 * _gf).astype(np.float32))
 
 # ---------------------------------------------------------------- face: projected from the sprite over the face grid, as before
 face = next(p for p in parts if p.name == "Face")
@@ -349,13 +353,18 @@ ao_path = os.path.join(MODEL_DIR, "ao_v2.png")
 if os.path.exists(ao_path):
     ao = np.asarray(Image.open(ao_path).convert("L").resize((ATLAS, ATLAS), Image.BILINEAR)).astype(np.float32) / 255
     ao = ao[::-1]                                     # Blender images are bottom-up
-    for name in ("skirt", "overskirt", "sash", "torso", "sleeve_R", "sleeve_L"):
+    for name in ("skirt", "overskirt", "sash", "torso", "sleeve_R", "sleeve_L", "hair"):
         x0, y0, w, h = rects[name]
         occ = ao[y0:y0 + h, x0:x0 + w]
         atlas[y0:y0 + h, x0:x0 + w] *= (1 - AO_STRENGTH + AO_STRENGTH * occ ** 1.4)[..., None]
     print("applied AO")
 
 # normal map from the height layer (tangent space, +Y up as Unity reads it)
+# cylindrical islands: copy each one's opposite edge into its gutter first, so the blur and the gradient see a
+# continuous surface across the UV seam instead of the neighbouring island (that made a dark line down the back of the hair)
+for _n in ("skirt", "overskirt", "sash", "torso", "hair", "sleeve_R", "sleeve_L"):
+    x0, y0, w, h = rects[_n]; _wr = 12
+    HEIGHT[y0:y0 + h, x0 - _wr:x0] = HEIGHT[y0:y0 + h, x0 + w - _wr:x0 + w]; HEIGHT[y0:y0 + h, x0 + w:x0 + w + _wr] = HEIGHT[y0:y0 + h, x0:x0 + _wr]
 hgt = np.asarray(Image.fromarray((np.clip(HEIGHT * 0.5 + 0.5, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))).astype(np.float32) / 255 * 2 - 1
 gx = np.roll(hgt, -1, 1) - np.roll(hgt, 1, 1); gy = np.roll(hgt, -1, 0) - np.roll(hgt, 1, 0)
 NSTR = 6.0
