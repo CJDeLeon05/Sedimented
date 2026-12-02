@@ -81,6 +81,7 @@ def cmd_import():
 
 MODEL2 = os.path.join(ROOT, "model", "sedimented_model_v2.json")
 CHECKER = os.path.join(ROOT, "model", "uv_checker_v2.png")
+ATLAS2 = os.path.join(ROOT, "model", "sedimented_atlas_v2.png")
 BLEND2 = os.path.join(HERE, "sedimented_v2.blend")
 
 def build_object(name, m, idx_range=None):
@@ -132,10 +133,27 @@ def cmd_import2(mode="checker"):
     clear_scene()
     with open(MODEL2) as f: m = json.load(f)
     obj, nv = build_object("Sedimented", m)
-    obj.data.materials.append(material("Preview", mode, CHECKER if mode == "checker" else None))
+    obj.data.materials.append(material("Preview", "vc" if mode == "vc" else "img", {"checker": CHECKER, "tex": ATLAS2}.get(mode)))
     add_rig(obj, m["bones"], m["bi"], m["bw"], nv)
     bpy.ops.wm.save_as_mainfile(filepath=BLEND2)
     print(f"v2: {nv} verts, {len(obj.data.polygons)} tris, {len(m['bones'])} bones, material {mode} -> {BLEND2}")
+
+def cmd_bake_ao(size=2048):
+    """Cycles ambient-occlusion bake of the v2 mesh into its UV layout -> model/ao_v2.png."""
+    bpy.ops.wm.open_mainfile(filepath=BLEND2)
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"; scene.cycles.samples = 64; scene.cycles.device = "CPU"
+    obj = bpy.data.objects["Sedimented"]
+    bpy.context.view_layer.objects.active = obj; obj.select_set(True)
+    img = bpy.data.images.new("AO", size, size); img.generated_color = (1, 1, 1, 1)
+    mat = obj.data.materials[0]; nodes = mat.node_tree.nodes
+    tex = nodes.new("ShaderNodeTexImage"); tex.image = img; nodes.active = tex
+    scene.render.bake.use_selected_to_active = False; scene.render.bake.margin = 8
+    if not scene.world: scene.world = bpy.data.worlds.new("World")
+    bpy.ops.object.bake(type="AO", margin=8)
+    out = os.path.join(ROOT, "model", "ao_v2.png")
+    img.filepath_raw = out; img.file_format = "PNG"; img.save()
+    print("baked AO ->", out)
 
 def setup_render(scene):
     scene.render.engine = "BLENDER_EEVEE" if hasattr(bpy.types, "SceneEEVEE") else "BLENDER_WORKBENCH"
@@ -177,6 +195,7 @@ if __name__ == "__main__":
     elif cmd == "render": cmd_render()
     elif cmd == "all": cmd_import(); cmd_render()
     elif cmd == "import2": cmd_import2(args[1] if len(args) > 1 else "checker")
+    elif cmd == "bake_ao": cmd_bake_ao(int(args[1]) if len(args) > 1 else 2048)
     elif cmd == "render2": cmd_render(prefix="v2", blend=BLEND2)
     elif cmd == "all2":
         mode = args[1] if len(args) > 1 else "checker"

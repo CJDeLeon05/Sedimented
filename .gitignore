@@ -15,3 +15,10 @@ blender/sedimented_v2.blend
 model/sedimented_model_v2.json
 model/uv_checker_v2.png
 model/uv_layout_v2.png
+model/decals/
+model/palette.json
+model/decals_sheet.png
+model/ao_v2.png
+model/sedimented_atlas_v2.png
+model/atlas_v2_small.png
+model/motif_*.png
