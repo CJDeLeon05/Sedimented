@@ -88,8 +88,14 @@ def sd_cone_chain(X, Y_, Z, pts, radii):
     return d
 
 def bent_axis(A, B, droop, n=9):
+    """A sagging axis from A toward B, the same LENGTH as the straight run A-B (the sag bends it, never lengthens it)."""
     A = np.array(A, np.float32); B = np.array(B, np.float32); droop = np.array(droop, np.float32)
-    return [A + (B - A) * t + droop * float(smooth(t)) ** 2 for t in np.linspace(0, 1, n)]
+    L = float(np.linalg.norm(B - A))
+    if not np.any(droop): return [A + (B - A) * t for t in np.linspace(0, 1, n)]
+    dense = np.array([A + (B - A) * t + droop * float(smooth(t)) ** 2 for t in np.linspace(0, 1, 200)])
+    seg = np.linalg.norm(np.diff(dense, axis=0), axis=1); cum = np.r_[0, np.cumsum(seg)]
+    targets = np.linspace(0, min(L, cum[-1]), n)
+    return [np.array([np.interp(t, cum, dense[:, k]) for k in range(3)], np.float32) for t in targets]
 
 NECK_A = np.array([0, 2.02, 0.06], np.float32); NECK_B = np.array([0, 2.30, 0.06], np.float32)
 # the hanging cuff: a small sag plus a TILTED rim cut, so the top of the opening stays at the wrist and the
@@ -119,11 +125,15 @@ def body_fields(X, Y_, Z):
             yc = y0 - 0.05 * np.cos(th) ** 2                # the swag sags at the centre back
             rolls = rolls + amp * np.exp(-((yy - yc) / 0.045) ** 2) * (0.35 + 0.65 * back)
         gather = 0.012 * np.cos(7 * th + 1.0) * smooth((Y(195) - yy) / 0.3)
-        return rolls + gather
+        # gathers converging on the knot at the centre front (th = pi there): ridges that tighten upward
+        front = np.clip(-np.cos(th), 0, None)
+        pull = 0.018 * front * np.cos(11 * (th - np.pi) * (0.6 + 1.2 * smooth((yy - Y(250)) / 0.3))) * smooth((yy - Y(250)) / 0.25)
+        return rolls + gather + pull
     over = lathe_sdf(over_profile, X, Y_, Z, relief=drape_relief)
     shell = np.abs(over) - 0.022                                          # thick cloth
     rh = np.maximum(np.sqrt(X * X + Z * Z), 1e-6); phi = np.arccos(np.clip(Z / rh, -1, 1))   # 0 straight ahead
-    opening = 0.40 + 0.30 * smooth((Y(200) - Y_) / 0.5)
+    fall = np.clip((Y(190) - Y_) / (Y(190) - Y(250)), 0, 1)
+    opening = 0.04 + 0.70 * fall ** 0.7                                   # closed under the knot, wide at the hem
     shell = np.maximum(shell, (opening - phi) * 0.35)
     # hem: the front panels hang to a point at their inner edge and rise toward the sides; the back swags
     # end in a scalloped edge that sags at the centre
@@ -304,26 +314,61 @@ hv, hf, hn, huv, HBW, _ = split_seam(hv, hf, hn, huv, HBW, ["hair"] * len(hv))
 print(f"seams split: body {len(bv)} verts, hair {len(hv)} verts")
 
 # ---------------------------------------------------------------- hands with jointed fingers, cuff lace seated in the rim, kept parts
-hand_parts = []; FINGER_BONES = []
-def finger(tag, k, base, d, L, bone_parent, side_curl):
-    d = unit(d); mid = base + d * (L * 0.55); d2 = unit(d + side_curl * 0.55); tip = mid + d2 * (L * 0.45)
-    jname = f"Finger_{tag}{k}"; FINGER_BONES.append((jname, bone_parent, tuple(map(float, mid))))
-    hand_parts.append(polytube(f"{jname}_a", [base, base + d * (L * 0.2), mid], [0.015, 0.016, 0.012], 7, single(bone_parent), "bone"))
-    hand_parts.append(polytube(f"{jname}_b", [mid, mid + d2 * (L * 0.2), tip], [0.012, 0.010, 0.002], 7, single(jname), "bone"))
-def jointed_hand(tag, bone_name, wrist, palm_dir, palm_normal, spread, lengths, curl_dir, colour="bone"):
+hand_parts = []; FINGER_BONES = []; HAND_MESHES = []
+def sd_ellip_axes(X, Y_, Z, c, ax, up, r_along, r_side, r_thick):
+    """Ellipsoid with its long axis along `ax`, thin axis along `up`."""
+    ax = unit(ax); up = unit(up - ax * np.dot(up, ax)); sd = np.cross(ax, up)
+    dx = X - c[0]; dy = Y_ - c[1]; dz = Z - c[2]
+    a = dx * ax[0] + dy * ax[1] + dz * ax[2]; b = dx * sd[0] + dy * sd[1] + dz * sd[2]; t = dx * up[0] + dy * up[1] + dz * up[2]
+    q = np.sqrt((a / r_along) ** 2 + (b / r_side) ** 2 + (t / r_thick) ** 2)
+    return (q - 1.0) * min(r_along, r_side, r_thick)
+
+def smooth_hand(tag, bone_name, wrist, palm_dir, palm_normal, spread, lengths, curl_dir, colour="bone", thumb=None):
+    """One blended field: a flat palm, five two-segment fingers that curl at a knuckle, optional thumb.
+    Returns a mesh (verts, faces, normals) plus per-vertex bone names and a 0..1 'reach' for the colour gradient."""
     wrist = np.array(wrist, np.float32); palm_dir = unit(palm_dir); palm_normal = unit(palm_normal)
-    palm_end = wrist + palm_dir * 0.12
-    hand_parts.append(tube(f"Palm_{tag}", wrist, palm_end, [(0, 0.03), (0.3, 0.055), (0.85, 0.055), (1, 0.045)], 12, 6,
-                           single(bone_name), up_hint=palm_normal, flat=(1.0, 0.5), solid=colour))
-    side = unit(np.cross(palm_normal, palm_dir))
+    side = unit(np.cross(palm_normal, palm_dir)); curl = unit(curl_dir)
+    palm_c = wrist + palm_dir * 0.065; palm_end = wrist + palm_dir * 0.12
+    chains = []   # (base, mid, tip, joint name)
     for k, (sx, L) in enumerate(zip(spread, lengths)):
-        finger(tag, k, palm_end - palm_dir * 0.05 + side * sx, palm_dir + side * (sx * 2.2), (L + 0.05) * 0.8, bone_name, unit(curl_dir))   # 20% shorter
-jointed_hand("R", HA_R, WR_R, fan_base - np.array(WR_R), fan_n, (-0.055, -0.028, 0.0, 0.028, 0.055), (0.20, 0.25, 0.28, 0.25, 0.20), -fan_n, "bone_sed")
-lap_dir = unit((0.18, -0.72, 0.68))
-jointed_hand("L", HA_L, WR_L, lap_dir, unit((0.1, 0.5, 0.85)),
-             (-0.05, -0.025, 0.0, 0.025, 0.05), (0.24, 0.30, 0.32, 0.29, 0.23), (0.0, -1.0, 0.15))
+        base = palm_end - palm_dir * 0.03 + side * sx
+        d = unit(palm_dir + side * (sx * 2.2)); L = (L + 0.05) * 0.8
+        mid = base + d * (L * 0.55); d2 = unit(d + curl * 0.55); tip = mid + d2 * (L * 0.45)
+        jname = f"Finger_{tag}{k}"; FINGER_BONES.append((jname, bone_name, tuple(map(float, mid))))
+        chains.append((base, mid, tip, jname))
+    def field(X, Y_, Z):
+        d = sd_ellip_axes(X, Y_, Z, palm_c, palm_dir, palm_normal, 0.068, 0.052, 0.022)
+        d = smin(d, sd_capsule(X, Y_, Z, wrist - palm_dir * 0.02, wrist + palm_dir * 0.03, 0.028, 0.03), 0.02)   # the wrist
+        for (base, mid, tip, _) in chains:
+            fseg = smin(sd_capsule(X, Y_, Z, base, mid, 0.014, 0.011), sd_capsule(X, Y_, Z, mid, tip, 0.011, 0.0025), 0.010)
+            d = smin(d, fseg, 0.014)
+        if thumb is not None:
+            tb, tm, tt = thumb
+            d = smin(d, smin(sd_capsule(X, Y_, Z, tb, tm, 0.015, 0.012), sd_capsule(X, Y_, Z, tm, tt, 0.012, 0.003), 0.010), 0.016)
+        return d
+    allpts = [wrist, palm_end] + [c[2] for c in chains] + ([thumb[2]] if thumb is not None else [])
+    lo = np.min(allpts, axis=0) - 0.05; hi = np.max(allpts, axis=0) + 0.05
+    v, f, n = sdf_mesh(field, lo, hi, 0.0035)
+    v, f, n = decimate(v, f, 3200)
+    # weights: a vertex past a knuckle (closer to the second segment than the first) belongs to that finger's joint
+    bones = []; reach = []
+    for P in v:
+        best = bone_name; bestd = 1e9
+        for (base, mid, tip, jname) in chains:
+            d1 = np.linalg.norm(np.cross(P - base, mid - base)) / max(1e-6, np.linalg.norm(mid - base)) if np.dot(P - base, mid - base) > 0 else 1e9
+            d2 = np.linalg.norm(np.cross(P - mid, tip - mid)) / max(1e-6, np.linalg.norm(tip - mid)) if np.dot(P - mid, tip - mid) > 0 else 1e9
+            if d2 < d1 and d2 < 0.02 and d2 < bestd: bestd = d2; best = jname
+        bones.append(best); reach.append(float(np.clip(np.dot(P - wrist, palm_dir) / 0.33, 0, 1)))
+    HAND_MESHES.append((v, f, n, bones, reach, colour))
+
+thumb_pts = None
 for p in parts:
-    if p.name == "Thumb_R": hand_parts.append(p)
+    if p.name == "Thumb_R":
+        # the old thumb polytube's path: its ring centres
+        c = p.pos.mean(axis=1); thumb_pts = (c[0], c[len(c) // 2], c[-1])
+smooth_hand("R", HA_R, WR_R, fan_base - np.array(WR_R), fan_n, (-0.055, -0.028, 0.0, 0.028, 0.055), (0.20, 0.25, 0.28, 0.25, 0.20), -fan_n, "bone_sed", thumb=thumb_pts)
+lap_dir = unit((0.18, -0.72, 0.68))
+smooth_hand("L", HA_L, WR_L, lap_dir, unit((0.1, 0.5, 0.85)), (-0.05, -0.025, 0.0, 0.025, 0.05), (0.24, 0.30, 0.32, 0.29, 0.23), (0.0, -1.0, 0.15))
 # cuff lace: a ring just inside the cone's rim, thick enough to overlap it
 lace_parts = []
 for tag, (SH, EL, WR, ua, la, ha) in ARMS.items():
@@ -346,7 +391,7 @@ for tag, (SH, EL, WR, ua, la, ha) in ARMS.items():
 keep = [p for p in parts if p.solid is not None and not p.name.startswith(("Palm_", "Finger_", "Thumb_", "Forearm_", "CuffLace_"))]
 keep += [p for p in parts if p.name.startswith("Forearm_") or p.name == "Face"]
 for p in parts:
-    if p.name in ("SashKnot", "SashTail_R", "SashTail_L"): p.solid = "sash"; keep.append(p)
+    if p.name in ("SashKnot", "SashKnotFold", "SashTail_R", "SashTail_L"): keep.append(p)
 
 def part_mesh(plist):
     v = []; n = []; uv = []; tri = []; bw = []; vc = []
@@ -426,8 +471,15 @@ def merge(*meshes):
         V.extend(map(list, v)); N.extend(map(list, n)); UV.extend(map(list, uv)); BWm.extend(bw); VC.extend(map(list, vc)); SEC.extend([sec] * len(v))
         TRI.extend(int(base + t) for t in np.asarray(tri).reshape(-1))
     return V, N, UV, TRI, BWm, VC, SEC
+hand_meshes = []
+for (v, f, n, bones, reach, colour) in HAND_MESHES:
+    x0, y0, w, h = rects["solid:" + colour]
+    uv = [[(x0 + r * w) / ATLAS, 1.0 - (y0 + h / 2) / ATLAS] for r in reach]
+    bw = [[(b, 1.0)] for b in bones]
+    vc = [list(np.array(SOLIDS[colour][0]) * (1 - r) + np.array(SOLIDS[colour][1]) * r) for r in reach]
+    hand_meshes.append((v, n, uv, f, bw, vc, "hand"))
 V, N, UV, TRI, BWm, VC, SEC = merge((bv, bn, buv, bf, BW, bvc, "body"), (hv, hn, huv, hf, HBW, hvc, "hair"), (pv, pn, puv, ptri, pbw, pvc, "parts"),
-                                    (fan_v, fan_n, fan_uv, fan_tri, fan_bw, fan_vc, "fan"))
+                                    (fan_v, fan_n, fan_uv, fan_tri, fan_bw, fan_vc, "fan"), *hand_meshes)
 # feet on the floor: the hem is the lowest point
 _ymin = min(v[1] for v in V)
 for v in V: v[1] -= _ymin

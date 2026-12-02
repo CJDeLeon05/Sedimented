@@ -251,8 +251,13 @@ for tag in ("R", "L"):
     x0, y0, w, h = rects["sleeve_" + tag]
     # both sleeves: dark magenta stains with bits of the drape's wine; her right shoulder also wears the navy blot
     cloth = stains(h, w, 1.2, 0.9, 31 if tag == "R" else 37, SLEEVE_WHITE, MAGENTA, zc("sleeve_L", "deep"), 0.28, cells_m=0.24, share2=0.07, stain2=WINE)
+    vv_ = 1.0 - (np.arange(h) + 0.5) / h; uu_ = (np.arange(w) + 0.5) / w; VV, UU = np.meshgrid(vv_, uu_, indexing="ij")
+    if tag == "L":
+        # the left sleeve's cone carries one large dark-violet splotch (the sprite's), painted over the lilac
+        rag = value_noise(h, w, 5, 9, 61)
+        blot = (UU > 0.5) & (VV > 0.35 + 0.1 * (rag - 0.5)) & (VV < 0.95) & (np.abs(UU - 0.78) < 0.17 + 0.1 * (rag - 0.5))
+        cloth = np.where(blot[..., None], (VIOLET * 0.9 * (0.95 + 0.1 * rag)[..., None]), cloth)
     if tag == "R":
-        vv_ = 1.0 - (np.arange(h) + 0.5) / h; uu_ = (np.arange(w) + 0.5) / w; VV, UU = np.meshgrid(vv_, uu_, indexing="ij")
         rag = value_noise(h, w, 4, 8, 53)
         navy = (VV < 0.32 + 0.12 * (rag - 0.5)) & (UU < 0.5) & (np.abs(UU - 0.22) < 0.22 + 0.08 * (rag - 0.5))   # the shoulder end of the upper-arm island (v = 0 at the shoulder)
         cloth = np.where(navy[..., None], NAVY * (0.95 + 0.1 * rag)[..., None], cloth)
@@ -264,6 +269,7 @@ for tag in ("R", "L"):
 sleeve_decals = [d for d in DECALS if (lambda S, cy, cx: (S.bot - cy * UPS) * S.s > Y(190) and abs(cx * UPS - S.axis) * S.s >= 0.27)(Fsp[d["sprite"]], d["centre"][1], d["centre"][0])]
 if sleeve_decals:
     x0, y0, w, h = rects["sleeve_R"]; draw_decal(sleeve_decals[0]["file"], 0.30 * w, (1 - 0.22) * h, 0.8, 0.8, "sleeve_R")
+    x0, y0, w, h = rects["sleeve_L"]; draw_decal(sleeve_decals[min(1, len(sleeve_decals) - 1)]["file"], 0.78 * w, (1 - 0.30) * h, 0.85, 0.85, "sleeve_L")   # gold patch above the violet blot
 for i, dec in enumerate(sleeve_decals[1:6]):
     S = Fsp[dec["sprite"]]; tag = "R" if (dec["sprite"] == "Front" and dec["centre"][0] * UPS < S.axis) or dec["sprite"] == "Right" else "L"
     x0, y0, w, h = rects["sleeve_" + tag]
@@ -332,7 +338,8 @@ x0, y0, w, h = rects["ribbon"]
 U = (np.arange(w) + 0.5) / w; Vv = (np.arange(h) + 0.5) / h; U, Vv = np.meshgrid(U, Vv)
 base = np.array([0.76, 0.70, 0.63], np.float32); edge = smooth((np.abs(U - 0.5) - 0.36) / 0.08); seam = np.exp(-((U - 0.5) / 0.045) ** 2) * 0.55
 atlas[y0:y0 + h, x0:x0 + w] = base * (1 - np.maximum(edge, seam))[..., None] + dark * np.maximum(edge, seam)[..., None]
-SOLIDS["sash"] = (tuple(zc("waist_band", "deep")), tuple(zc("waist_band", "deep") * 1.15))   # the tie, in the band's sampled colour
+SOLIDS["sash"] = (tuple(zc("waist_band", "deep")), tuple(zc("waist_band", "deep") * 1.15))   # the band
+SOLIDS["knot"] = (tuple(zc("drape", "deep")), tuple(zc("drape_front", "lit")))                 # the knot and tails: the drape's cloth
 for key, (c0, c1) in SOLIDS.items():
     x0, y0, w, h = rects["solid:" + key]
     grad = np.linspace(0, 1, w)[None, :, None]; atlas[y0:y0 + h, x0:x0 + w] = np.array(c0) * (1 - grad) + np.array(c1) * grad

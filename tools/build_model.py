@@ -54,7 +54,8 @@ SOLIDS = {
     "fanbone": ((0.60, 0.53, 0.52), (0.72, 0.65, 0.62)),  # fan ribs / web lines / tassel cap
     "lace":   ((0.50, 0.44, 0.43), (0.60, 0.54, 0.52)),   # grey-taupe cloth puffs along the fan's edge
     "lace_purple": ((0.48, 0.22, 0.60), (0.66, 0.36, 0.78)),  # the purple lace at the cuffs
-    "sash":   ((0.25, 0.05, 0.14), (0.30, 0.08, 0.17)),   # waist sash and its tie (sampled from the sprite's band)
+    "sash":   ((0.25, 0.05, 0.14), (0.30, 0.08, 0.17)),   # waist band
+    "knot":   ((0.27, 0.06, 0.15), (0.50, 0.35, 0.35)),   # the sash's knot and tails (build_texture overrides with sampled drape tones)
     "hair":   ((0.80, 0.78, 0.70), (0.81, 0.79, 0.71)),
     "bone_sed": ((0.78, 0.73, 0.64), (0.50, 0.31, 0.19)),  # fan hand: bone at the base, sediment-brown toward the tips
 }
@@ -470,8 +471,8 @@ UA_R = bone("UpperArm_R", CHEST, SH_R); LA_R = bone("LowerArm_R", UA_R, EL_R); H
 FAN = bone("Fan", HA_R, FAN_PIVOT)
 RIB1 = bone("Streamer_1", FAN, (0.60, Y(140), 0.50)); RIB2 = bone("Streamer_2", RIB1, (0.60, Y(178), 0.50))
 SH_L = np.array([-0.19, 1.97, 0.12], np.float32)
-EL_L = SH_L + unit((-0.24, -0.52, 0.10)) * UPPER_LEN
-WR_L = EL_L + unit((0.13, -0.12, 0.23)) * FORE_LEN
+EL_L = SH_L + unit((-0.30, -0.46, 0.10)) * UPPER_LEN      # lifted a touch so the cuff clears the drape in the idle sway
+WR_L = EL_L + unit((0.13, -0.06, 0.23)) * FORE_LEN
 SH_L, EL_L, WR_L = tuple(map(float, SH_L)), tuple(map(float, EL_L)), tuple(map(float, WR_L))
 UA_L = bone("UpperArm_L", CHEST, SH_L); LA_L = bone("LowerArm_L", UA_L, EL_L); HA_L = bone("Hand_L", LA_L, WR_L)
 BONE_INDEX = {b[0]: i for i, b in enumerate(BONES)}
@@ -576,11 +577,15 @@ sash_profile = [_sash_row(Y(178), 0.010), _sash_row(Y(187), 0.018), _sash_row(Y(
 _sash = lathe("Sash", sash_profile, 96, 6, chain_weights([(HIPS, 1.45), (SPINE, 1.6)]), variant="limb",
               relief=lambda th, yy, r: 0.009 * np.cos(16 * th + 0.5) + 0.004 * np.cos(5 * th))
 parts.append(_sash)
-knot = np.array([0.0, Y(188), _skirt_r(Y(188), 2) + 0.035 + 0.022 + 0.02])
-_knot = blob("SashKnot", knot, (0.04, 0.03, 0.026), (1, 0, 0), (0, 0, 1), 12, 8, single(HIPS), None); _knot.variant = "limb"; parts.append(_knot)
+# the sash's knot: a big rounded knot just under the band at the centre front, with two broad flat tails
+# hanging down and outward over the drape's front panels (as the sprite draws it)
+knot = np.array([0.0, Y(196), _skirt_r(Y(196), 2) + 0.035 + 0.022 + 0.035])
+parts.append(blob("SashKnot", knot, (0.075, 0.058, 0.048), (1, 0, 0), (0, 0, 1), 16, 10, single(HIPS), "knot"))
+parts.append(blob("SashKnotFold", knot + np.array([0.0, 0.02, 0.012]), (0.05, 0.028, 0.03), (1, 0, 0), (0, 0, 1), 12, 8, single(HIPS), "knot"))
 for sx in (1, -1):
-    parts.append(tube(f"SashTail_{'R' if sx > 0 else 'L'}", knot + np.array([sx * 0.02, -0.02, 0.0]), knot + np.array([sx * 0.09, -0.22, 0.06]),
-                      [(0, 0.028), (0.6, 0.032), (0.9, 0.028), (1, 0.003)], 10, 8, single(HIPS), up_hint=(0, 0, 1), flat=(1.0, 0.2), variant="limb"))
+    top = knot + np.array([sx * 0.03, -0.04, -0.01]); bottom = knot + np.array([sx * 0.16, -0.40, 0.01])
+    parts.append(tube(f"SashTail_{'R' if sx > 0 else 'L'}", top, bottom,
+                      [(0, 0.055), (0.5, 0.062), (0.88, 0.058), (1, 0.006)], 12, 10, single(HIPS), up_hint=(0, 0, 1), flat=(1.0, 0.16), solid="knot"))
 
 # ----------------------------------------------------------------------------- torso + collar + bow
 torso_profile = [
