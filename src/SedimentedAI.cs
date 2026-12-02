@@ -326,11 +326,12 @@ namespace Sedimented
         {
             if (!model || !enemy || !enemy.Rigidbody) return;
             // face the way she moves (or her target when she stands and attacks), ignoring the physics body's yaw
-            Vector3 fwd = Vector3.zero;
-            if ((state == State.Attack || state == State.Shh || state == State.Blackout || (state == State.Chase && enemy.NavMeshAgent.AgentVelocity.magnitude < 0.3f)) && target) fwd = target.transform.position - transform.position;
+            Vector3 fwd = Vector3.zero; float turnSpeed = 5f;
+            if (caughtPlayer) { fwd = caughtPlayer.transform.position - transform.position; turnSpeed = 14f; }   // she snaps round to whoever she caught
+            else if ((state == State.Attack || state == State.Shh || state == State.Blackout || (state == State.Chase && enemy.NavMeshAgent.AgentVelocity.magnitude < 0.3f)) && target) fwd = target.transform.position - transform.position;
             else if (enemy.NavMeshAgent != null && enemy.NavMeshAgent.AgentVelocity.magnitude > 0.15f) fwd = enemy.NavMeshAgent.AgentVelocity;
             fwd.y = 0f;
-            if (fwd.sqrMagnitude > 0.01f) { Quaternion want = Quaternion.LookRotation(fwd); facing = facingSet ? Quaternion.Slerp(facing, want, Time.deltaTime * 5f) : want; facingSet = true; }
+            if (fwd.sqrMagnitude > 0.01f) { Quaternion want = Quaternion.LookRotation(fwd); facing = facingSet ? Quaternion.Slerp(facing, want, Time.deltaTime * turnSpeed) : want; facingSet = true; }
             if (facingSet) model.rotation = facing;
             // keep her feet on the floor whatever height the physics capsule rides at
             Vector3 from = enemy.Rigidbody.transform.position + Vector3.up * 0.5f;
