@@ -46,6 +46,7 @@ namespace Sedimented
         private float attackClock;
         private float unreachableFor;        // seconds she has seen her target but had no path to them
         private bool probing;                // this swipe is a check for someone hiding under something
+        private float blackoutClock;         // host: seconds since the lights went out
         private Vector3 noiseAt;
         private float hurtFlash;
         private float syncTimer;
@@ -121,6 +122,11 @@ namespace Sedimented
             foreach (SedimentedAI s in All)
             {
                 if (!s || !s.isActiveAndEnabled || s.state == State.Dead || s.state == State.Despawn) continue;
+                // red light: using anything is the same as moving
+                if (s.state == State.Blackout && s.blackoutClock > Plugin.SettleSeconds.Value && Alive(user) && s.roundPlayers.Contains(user.photonView.ViewID))
+                {
+                    s.Caught(user.photonView.ViewID); continue;
+                }
                 if (Vector3.Distance(s.transform.position, at) > Plugin.Range.Value * 1.3f) continue;
                 if (Alive(user) && s.CanSee(user)) s.OnTouched(user);          // she saw who did it
                 else s.OnNoise(at);                                               // she heard it
@@ -291,7 +297,8 @@ namespace Sedimented
                     break;
 
                 case State.Blackout:
-                    if (Impulse()) { stateTimer = Blackout.Duration; }
+                    if (Impulse()) { stateTimer = Blackout.Duration; blackoutClock = 0f; }
+                    blackoutClock += Time.deltaTime;
                     enemy.NavMeshAgent.Stop(0.5f);
                     if ((stateTimer -= Time.deltaTime) <= 0f) { BlackoutEnd(); Set(State.Resume); }
                     break;
