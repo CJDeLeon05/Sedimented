@@ -254,7 +254,7 @@ for tag in ("R", "L"):
     if tag == "R":
         vv_ = 1.0 - (np.arange(h) + 0.5) / h; uu_ = (np.arange(w) + 0.5) / w; VV, UU = np.meshgrid(vv_, uu_, indexing="ij")
         rag = value_noise(h, w, 4, 8, 53)
-        navy = (VV > 0.70 + 0.12 * (rag - 0.5)) & (UU < 0.5) & (np.abs(UU - 0.22) < 0.22 + 0.08 * (rag - 0.5))   # the upper outer shoulder
+        navy = (VV < 0.32 + 0.12 * (rag - 0.5)) & (UU < 0.5) & (np.abs(UU - 0.22) < 0.22 + 0.08 * (rag - 0.5))   # the shoulder end of the upper-arm island (v = 0 at the shoulder)
         cloth = np.where(navy[..., None], NAVY * (0.95 + 0.1 * rag)[..., None], cloth)
     # a fold line where the puff meets the forearm cone (t ~ 0.5 of the island), and the open cuff's inside darker
     vv = 1.0 - (np.arange(h) + 0.5) / h
@@ -263,7 +263,7 @@ for tag in ("R", "L"):
     rect_fill("sleeve_" + tag, cloth)
 sleeve_decals = [d for d in DECALS if (lambda S, cy, cx: (S.bot - cy * UPS) * S.s > Y(190) and abs(cx * UPS - S.axis) * S.s >= 0.27)(Fsp[d["sprite"]], d["centre"][1], d["centre"][0])]
 if sleeve_decals:
-    x0, y0, w, h = rects["sleeve_R"]; draw_decal(sleeve_decals[0]["file"], 0.30 * w, (1 - 0.80) * h, 0.8, 0.8, "sleeve_R")
+    x0, y0, w, h = rects["sleeve_R"]; draw_decal(sleeve_decals[0]["file"], 0.30 * w, (1 - 0.22) * h, 0.8, 0.8, "sleeve_R")
 for i, dec in enumerate(sleeve_decals[1:6]):
     S = Fsp[dec["sprite"]]; tag = "R" if (dec["sprite"] == "Front" and dec["centre"][0] * UPS < S.axis) or dec["sprite"] == "Right" else "L"
     x0, y0, w, h = rects["sleeve_" + tag]
