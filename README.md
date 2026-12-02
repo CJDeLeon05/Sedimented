@@ -1,5 +1,7 @@
 # The Sedimented (R.E.P.O. mod)
 
+<p align="center"><img src="images/glory_to_limbus_company.png" width="420" alt="Glory to Limbus Company!"></p>
+
 The Sedimented from Limbus Company's Canto X as a R.E.P.O. enemy: red light, green light.
 
 She roams the level and hunts anyone close enough to hear her theme. Every few seconds she stops, a "shh" plays, the lights
