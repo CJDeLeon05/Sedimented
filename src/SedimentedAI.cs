@@ -399,10 +399,17 @@ namespace Sedimented
             if (fwd.sqrMagnitude > 0.01f) { Quaternion want = Quaternion.LookRotation(fwd); facing = facingSet ? Quaternion.Slerp(facing, want, Time.deltaTime * turnSpeed) : want; facingSet = true; }
             if (facingSet) model.rotation = facing;
             // keep her feet on the floor whatever height the physics capsule rides at
-            Vector3 from = enemy.Rigidbody.transform.position + Vector3.up * 0.5f;
+            // the body may be knocked about while stunned: keep the model upright and on the floor regardless
+            Transform body = enemy.Rigidbody.transform;
+            model.position = body.position + new Vector3(0f, -Plugin.BodyHeight / 2f, 0f);
+            Vector3 from = body.position + Vector3.up * 0.5f;
             if (Physics.Raycast(from, Vector3.down, out RaycastHit hit, 4f, LayerMask.GetMask("Default")))
             {
-                Vector3 p = model.position; p.y = Mathf.Lerp(p.y, hit.point.y + 0.01f, 0.5f); model.position = p;
+                Vector3 p = model.position; p.y = Mathf.Max(hit.point.y + 0.01f, Mathf.Lerp(p.y, hit.point.y + 0.01f, 0.5f)); model.position = p;
+            }
+            else if (NavMesh.SamplePosition(body.position, out NavMeshHit nav, 3f, -1))
+            {
+                Vector3 p = model.position; p.y = nav.position.y; model.position = p;
             }
         }
 
@@ -414,6 +421,13 @@ namespace Sedimented
             lastPos = p;
             idle.frozen = state == State.Shh || state == State.Blackout || state == State.Dead;
             idle.stunned = state == State.Stun || (enemy && enemy.IsStunned());
+            if (enemy && enemy.Rigidbody && enemy.Rigidbody.rb)
+            {
+                Rigidbody rb = enemy.Rigidbody.rb;
+                if ((rb.constraints & RigidbodyConstraints.FreezeRotationX) == 0) rb.constraints |= RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
+                if (Mathf.Abs(rb.transform.eulerAngles.x) > 1f || Mathf.Abs(rb.transform.eulerAngles.z) > 1f)
+                    rb.transform.rotation = Quaternion.Euler(0f, rb.transform.eulerAngles.y, 0f);
+            }
             // hurt: a quick emission flash on every client (her shader has no colour overlay)
             if (skinMats == null && model) { var r = model.GetComponentInChildren<SkinnedMeshRenderer>(); if (r) skinMats = r.materials; }
             if (skinMats != null && (hurtFlash > 0f || hurtFlashWas))

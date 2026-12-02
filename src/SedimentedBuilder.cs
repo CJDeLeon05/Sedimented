@@ -138,7 +138,12 @@ namespace Sedimented
             Plugin.Log.LogInfo("body capsule: rigidbody sits " + floorBelow.ToString("0.00") + " m above the floor, capsule bottom at " + (cap.center.y - Plugin.BodyHeight / 2f).ToString("0.00"));
             body.AddComponent<PhysGrabObjectCollider>();
             erb.gravity = true; erb.stunFromFall = false; erb.grabStun = true;
-            var rb = t.GetComponent<Rigidbody>(); if (rb) rb.centerOfMass = Vector3.zero;
+            var rb = t.GetComponent<Rigidbody>();
+            if (rb)
+            {
+                rb.centerOfMass = new Vector3(0f, -Plugin.BodyHeight * 0.3f, 0f);      // heavy skirt: bottom-heavy
+                rb.constraints = RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;   // she never tips over, even stunned
+            }
         }
 
         private static AudioSource NewSource(Transform parent, string name, AudioMixerGroup mixer, bool loop, float maxDistance)
