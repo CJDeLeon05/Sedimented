@@ -15,7 +15,7 @@ from PIL import Image, ImageFilter
 HERE = os.path.dirname(os.path.abspath(__file__)); REPO_ROOT = os.path.dirname(HERE)
 MODEL_DIR = os.path.join(REPO_ROOT, "model")
 FAN_CROP = (42, 215, 0, 100)   # rows r0..r1, cols c0..c1 of the front sprite (the generator defines this after the cut point)
-AO_STRENGTH = 0.32
+AO_STRENGTH = 0.22
 PATCH_M = 0.26          # patch size in metres: the sprite's cloth is a few big patches, not a fine mottle
 OUTLINE_PX = 7          # black outline between patches, like the sprite's ink lines
 
@@ -62,12 +62,12 @@ def patchwork(h, w, metres_w, metres_h, seed):
 
 # the dress's colours by zone, read off the sprite (sampled, then lifted a little out of the painter's shadow)
 WHITE   = np.array([0.66, 0.57, 0.49], np.float32)    # the "dirty white" of the bodice, sleeves and mid skirt
-LILAC   = np.array([0.46, 0.36, 0.44], np.float32)    # light purple of the lower skirt
-VIOLET  = np.array([0.27, 0.12, 0.24], np.float32)    # the splotches
-PINK    = np.array([0.55, 0.41, 0.44], np.float32)    # the pinkish bits
+LILAC   = np.array([0.53, 0.43, 0.60], np.float32)    # light purple of the lower skirt
+VIOLET  = np.array([0.29, 0.11, 0.33], np.float32)    # the splotches
+PINK    = np.array([0.62, 0.44, 0.53], np.float32)    # the pinkish bits
 INDIGO  = np.array([0.24, 0.19, 0.29], np.float32)    # dark tops of the sleeves
-HEM     = np.array([0.38, 0.29, 0.36], np.float32)    # violet grey of the ruffles
-HEM_LT  = np.array([0.46, 0.38, 0.45], np.float32)
+HEM     = np.array([0.43, 0.32, 0.48], np.float32)    # violet of the ruffles
+HEM_LT  = np.array([0.52, 0.42, 0.57], np.float32)
 FLESH   = np.array([0.49, 0.30, 0.31], np.float32)    # the drape
 WINE    = np.array([0.28, 0.07, 0.16], np.float32)    # its velvet shadows
 ROSE    = np.array([0.58, 0.40, 0.41], np.float32)
@@ -100,6 +100,25 @@ def zone_cloth(h, w, metres_w, metres_h, seed, base, splotches, outline=0.55, ce
     ink_col = np.array([0.05, 0.03, 0.05], np.float32)
     return col * (1 - ink[..., None] * 0.85) + ink_col * ink[..., None] * 0.85
 
+def stains(h, w, metres_w, metres_h, seed, base, stain, core, share, cells_m=0.30, share2=0.0, stain2=None):
+    """Stain splotches: ragged organic blots of `stain` over `base`, a darker `core` deeper inside each blot,
+    no outlines.  An optional second stain colour for a few blots."""
+    cy = max(2, int(round(metres_h / cells_m))); cx = max(2, int(round(metres_w / cells_m)))
+    n = (0.55 * value_noise(h, w, cy, cx, seed) + 0.30 * value_noise(h, w, cy * 2, cx * 2, seed + 1)
+         + 0.15 * value_noise(h, w, cy * 6, cx * 6, seed + 2))                       # the fine octave makes the edges ragged
+    n = (n - n.min()) / (n.max() - n.min() + 1e-6)
+    t = np.quantile(n, 1 - share)
+    depth = np.clip((n - t) / max(1e-6, (n.max() - t)), 0, 1)                     # 0 at a blot's edge, 1 at its heart
+    col = np.broadcast_to(base, (h, w, 3)).astype(np.float32).copy()
+    inside = n > t
+    blot = stain * (1 - depth[..., None] * 0.7) + core * depth[..., None] * 0.7
+    col[inside] = blot[inside]
+    if stain2 is not None and share2 > 0:
+        n2 = value_noise(h, w, cy, cx, seed + 7); t2 = np.quantile(n2, 1 - share2)
+        m2 = (n2 > t2) & ~inside; col[m2] = stain2
+    grain = 1.0 + 0.04 * (value_noise(h, w, cy * 8, cx * 8, seed + 3) - 0.5)
+    return col * grain[..., None]
+
 def draw_decal(name, cx_px, cy_px, scale_x, scale_y, rect, wrap_u=False, rot_deg=0.0):
     """Composite a decal at rect-local pixel centre, scaled from sprite pixels to rect pixels."""
     x0, y0, w, h = rects[rect]
@@ -123,9 +142,9 @@ def skirt_radius(y):
     prof = sorted(skirt_profile); ys = [r[0] for r in prof]; return float(np.interp(y, ys, [r[1] for r in prof]))
 x0, y0, w, h = rects["skirt"]
 vv = 1.0 - (np.arange(h) + 0.5) / h; yy = (vv * SKIRT_TOP)[:, None]            # model height per row
-upper = zone_cloth(h, w, 2.6, SKIRT_TOP, 11, WHITE, [(LILAC, 0.22), (VIOLET, 0.08)])
-lower = zone_cloth(h, w, 2.6, SKIRT_TOP, 11, LILAC, [(VIOLET, 0.22), (PINK, 0.12)])
-ruffle = zone_cloth(h, w, 2.6, SKIRT_TOP, 17, HEM, [(HEM_LT, 0.25), (VIOLET, 0.15)], cells_m=0.14)
+upper = stains(h, w, 2.6, SKIRT_TOP, 11, WHITE, LILAC, VIOLET, 0.22)
+lower = stains(h, w, 2.6, SKIRT_TOP, 12, LILAC, VIOLET, VIOLET * 0.8, 0.26, share2=0.10, stain2=PINK)
+ruffle = stains(h, w, 2.6, SKIRT_TOP, 17, HEM, VIOLET, VIOLET * 0.8, 0.18, cells_m=0.2, share2=0.2, stain2=HEM_LT)
 # the lilac bleeds up into the white along a hard, uneven border: tongues of lilac reach up, islands of each
 # colour sit across the line, and the border is inked like every other patch edge
 u_line = (np.arange(w) + 0.5) / w
@@ -184,16 +203,16 @@ for dec in DECALS:
 # ---------------------------------------------------------------- torso island
 TORSO_TOP = 2.32; TORSO_BOT = Y(190)
 x0, y0, w, h = rects["torso"]
-cloth = zone_cloth(h, w, 1.3, TORSO_TOP - TORSO_BOT, 23, WHITE, [(LILAC, 0.30), (VIOLET, 0.06)], cells_m=0.16)
+cloth = stains(h, w, 1.3, TORSO_TOP - TORSO_BOT, 23, WHITE, LILAC, VIOLET, 0.30, cells_m=0.24)
 vv = 1.0 - (np.arange(h) + 0.5) / h; yy = (TORSO_BOT + vv * (TORSO_TOP - TORSO_BOT))[:, None]
 uu = (np.arange(w) + 0.5) / w; th_mine = (uu * 2 * math.pi - math.pi)[None, :]
 # the crossed ribbons of the bodice: two diagonal mauve bands across the front, as in torso_relief
 lateral = th_mine * 0.21; front = np.clip(np.cos(th_mine), 0, None)
-band = lambda d: smooth((0.035 - np.abs(d)) / 0.02)
+band = lambda d: smooth((0.055 - np.abs(d)) / 0.02)
 ribbons = (band((yy - BOW_Y) - 1.1 * lateral) + band((yy - BOW_Y) + 1.1 * lateral)) * smooth((0.20 - np.abs(lateral)) / 0.05)
 ribbons = np.clip(ribbons, 0, 1) * smooth((yy - Y(170)) / 0.05) * smooth((Y(112) - yy) / 0.05) * (front > 0.3)
-mauve = np.array(SOLIDS["mauve"][1], np.float32)
-cloth = cloth * (1 - ribbons[..., None] * 0.9) + mauve * ribbons[..., None] * 0.9
+mauve = np.array([0.40, 0.16, 0.28], np.float32)
+cloth = cloth * (1 - ribbons[..., None] * 0.92) + mauve * ribbons[..., None] * 0.92
 # a dark seam line down the centre back and under the bust
 seam = np.clip(1 - np.abs(th_mine - (-math.pi)) / 0.025, 0, 1) + np.clip(1 - np.abs(th_mine - math.pi) / 0.025, 0, 1)
 cloth = cloth * (1 - seam[..., None] * 0.7) + dark * seam[..., None] * 0.7
@@ -212,7 +231,7 @@ for dec in DECALS:
 # ---------------------------------------------------------------- sleeves: patchwork plus the sprite's upper-arm patches
 for tag in ("R", "L"):
     x0, y0, w, h = rects["sleeve_" + tag]
-    cloth = zone_cloth(h, w, 1.2, 0.9, 31 if tag == "R" else 37, WHITE, [(LILAC, 0.30), (INDIGO, 0.14)], cells_m=0.16)
+    cloth = stains(h, w, 1.2, 0.9, 31 if tag == "R" else 37, WHITE, LILAC, INDIGO, 0.34, cells_m=0.24)
     # a fold line where the puff meets the forearm cone (t ~ 0.5 of the island), and the open cuff's inside darker
     vv = 1.0 - (np.arange(h) + 0.5) / h
     line = np.clip(1 - np.abs(vv - 0.02) / 0.02, 0, 1)[:, None] * np.ones((1, w))
@@ -227,9 +246,15 @@ for i, dec in enumerate(sleeve_decals[:6]):
 
 # ---------------------------------------------------------------- the drape: fleshy red, velvet wine shadows in its folds
 x0, y0, w, h = rects["overskirt"]
-cloth = zone_cloth(h, w, 2.6, Y(182) - Y(312), 41, FLESH, [(WINE, 0.34), (ROSE, 0.10)], outline=0.35, cells_m=0.22)
 vv = 1.0 - (np.arange(h) + 0.5) / h; yy = (Y(312) + vv * (Y(182) - Y(312)))[:, None]
 uu = (np.arange(w) + 0.5) / w; th_gen = (uu * 2 * math.pi)[None, :]
+base_drape = FLESH * 0.55 + WINE * 0.45                                        # the sprite's drape sits between the two
+cloth = np.broadcast_to(base_drape, (h, w, 3)) * (0.98 + 0.04 * value_noise(h, w, 6, 30, 41))[..., None]
+# velvet darkening toward the hanging lower parts, and the front panels (away from the back) read darker still
+hang = smooth((Y(205) - yy) / 0.35) * np.ones((1, w))
+front_side = 1 - np.clip(np.cos(th_gen), 0, None)
+shade_amt = np.clip(hang * 0.35 + front_side * 0.25, 0, 0.55)
+cloth = cloth * (1 - shade_amt[..., None]) + WINE * shade_amt[..., None]
 # under each rolled swag a hard band of wine shadow, sagging with the swag; its top edge inked
 back = np.clip(np.cos(th_gen), 0, None) ** 1.2
 shadow = np.zeros((h, w), bool)
