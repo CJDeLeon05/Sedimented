@@ -234,7 +234,8 @@ namespace Sedimented
                     break;
 
                 case State.Chase:
-                    if (Impulse()) { lostTimer = 0f; searching = false; if (target) lastSeen = target.transform.position; }
+                    // entering the chase only refreshes her knowledge if she can actually see you; otherwise she keeps the last real sighting
+                    if (Impulse()) { lostTimer = 0f; searching = false; if (target && (lastSeen == Vector3.zero || CanSee(target))) lastSeen = target.transform.position; }
                     if (!Alive(target)) { target = null; Set(State.Roam); break; }
                     float dist = Vector3.Distance(transform.position, target.transform.position);
                     // regular sight: she tracks you while she can see you, walks to where she last saw you when she can't
@@ -326,7 +327,7 @@ namespace Sedimented
                 case State.Resume:
                     if (Impulse()) { stateTimer = 1.0f; shhTimer = Random.Range(Plugin.ShhMin.Value, Plugin.ShhMax.Value); }
                     enemy.NavMeshAgent.Stop(0.3f);
-                    if ((stateTimer -= Time.deltaTime) <= 0f) Set(target ? State.Chase : State.Roam);
+                    if ((stateTimer -= Time.deltaTime) <= 0f) Set(target && lostTimer < 12f ? State.Chase : State.Roam);
                     break;
 
                 case State.Stun:
