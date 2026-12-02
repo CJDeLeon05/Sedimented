@@ -42,6 +42,7 @@ SOLIDS = {
     "bone":   ((0.66, 0.58, 0.50), (0.84, 0.80, 0.72)),   # hands: darker at the knuckles, paler at the tips
     "ribbon": ((0.56, 0.52, 0.57), (0.56, 0.52, 0.57)),
     "collar": ((0.227, 0.161, 0.173), (0.29, 0.20, 0.20)),   # sampled from the front sprite's collar panels (25th / 75th percentile)
+    "collar_in": ((0.07, 0.045, 0.06), (0.10, 0.065, 0.085)),   # the collar's inside, in shadow: it shows through the panel grooves as the sprite's black lines
     "mauve":  ((0.40, 0.17, 0.29), (0.50, 0.24, 0.36)),   # the bodice ribbon / bow: plum magenta
     "mauve_dk": ((0.18, 0.08, 0.15), (0.24, 0.10, 0.19)), # grooves between the cockade's six segments
     "gold":   ((0.82, 0.66, 0.26), (0.92, 0.80, 0.42)),
@@ -509,12 +510,14 @@ skirt_profile = [
     (Y(220), 0.52, 0.50, 0.60, 0.00),
     (Y(250), 0.52, 0.50, 0.56, 0.00),
     (Y(280), 0.52, 0.53, 0.58, 0.00),
-    (Y(300), 0.55, 0.53, 0.60, 0.00),      # from here down the skirt stays a smooth bell: the two frill tiers hang off it
-    (Y(320), 0.58, 0.56, 0.62, 0.00),
-    (Y(340), 0.60, 0.58, 0.64, 0.00),
-    (Y(348), 0.60, 0.58, 0.64, 0.00),
-    (Y(352), 0.30, 0.30, 0.30, 0.00),
-    (Y(354), 0.00, 0.00, 0.00, 0.00),
+    (Y(300), 0.58, 0.55, 0.65, 0.00),
+    (Y(312), 0.71, 0.70, 0.75, 0.00),
+    (Y(322), 0.72, 0.72, 0.76, 0.00),
+    (Y(330), 0.81, 0.85, 0.85, 0.00),
+    (Y(350), 0.81, 0.85, 0.85, 0.00),
+    (Y(360), 0.68, 0.70, 0.70, 0.00),
+    (Y(366), 0.30, 0.30, 0.30, 0.00),
+    (Y(368), 0.00, 0.00, 0.00, 0.00),
 ]
 # the skirt's big vertical creases (generator theta: 0 = back), as the sprite's black lines: irregular, a few deep ones
 CREASES = [(0.15, 0.040, 0.10), (0.70, 0.030, 0.08), (1.30, 0.045, 0.11), (1.95, 0.028, 0.08), (2.50, 0.042, 0.10),
@@ -579,14 +582,15 @@ parts.append(_sash)
 # the sash's knot: a big rounded knot just under the band at the centre front, with two broad flat tails
 # hanging down and outward over the drape's front panels (as the sprite draws it)
 def _drape_z(yy): return _skirt_r(yy, 2) + 0.035 + 0.022 + 0.045       # just outside the drape's sculpted front surface
-knot = np.array([0.0, Y(196), _drape_z(Y(196)) + 0.012])
-parts.append(blob("SashKnot", knot, (0.072, 0.05, 0.034), (1, 0, 0), (0, 0, 1), 16, 10, single(HIPS), "knot"))
-parts.append(blob("SashKnotFold", knot + np.array([0.0, 0.018, 0.014]), (0.046, 0.024, 0.024), (1, 0, 0), (0, 0, 1), 12, 8, single(HIPS), "knot"))
+# the knot itself is part of the body field (build_body blends it into the band); its centre is where the band's
+# two halves meet after sagging at the centre front
+KNOT_Y = (Y(178) + Y(197)) / 2 - 0.048
+knot = np.array([0.0, KNOT_Y, _drape_z(KNOT_Y) + 0.010])
 for sx in (1, -1):
-    # a ribbon end: from under the knot, down and outward over the drape, tapering to a point
+    # a ribbon end: from under the knot, down and outward over the drape, tapering to a point; the band's own cloth
     ts = np.linspace(0, 1, 7)
-    path = [np.array([sx * (0.025 + 0.16 * t), Y(199) + (Y(243) - Y(199)) * t, _drape_z(Y(199) + (Y(243) - Y(199)) * t)]) for t in ts]
-    parts.append(polytube(f"SashTail_{'R' if sx > 0 else 'L'}", path, [0.040, 0.048, 0.052, 0.052, 0.048, 0.036, 0.004], 12, single(HIPS), "knot",
+    path = [np.array([sx * (0.025 + 0.16 * t), Y(197) + (Y(242) - Y(197)) * t, _drape_z(Y(197) + (Y(242) - Y(197)) * t)]) for t in ts]
+    parts.append(polytube(f"SashTail_{'R' if sx > 0 else 'L'}", path, [0.040, 0.048, 0.052, 0.052, 0.048, 0.036, 0.004], 12, single(HIPS), "sash",
                           up_hint=(0, 0, 1), flat=(1.0, 0.18)))
 
 # ----------------------------------------------------------------------------- torso + collar + bow
@@ -597,9 +601,9 @@ torso_profile = [
     (Y(155), 0.18, 0.17, 0.14, 0.08),
     (Y(145), 0.21, 0.20, 0.15, 0.08),
     (Y(128), 0.25, 0.20, 0.16, 0.08),
-    (Y(118), 0.22, 0.18, 0.15, 0.08),
-    (Y(110), 0.13, 0.14, 0.12, 0.07),
-    (Y(104), 0.00, 0.00, 0.00, 0.07),
+    (Y(122), 0.22, 0.12, 0.14, 0.08),      # the upper chest slopes back toward the neck so the collar can sit on it
+    (Y(118), 0.14, 0.07, 0.10, 0.075),
+    (Y(115), 0.00, 0.00, 0.00, 0.07),
 ]
 BOW_Y, BOW_Z = Y(140), 0.08 + 0.20          # the knot of the chest bow sits on the bodice front
 def torso_relief(th, yy, r):
@@ -613,21 +617,21 @@ def torso_relief(th, yy, r):
 torso = lathe("Torso", torso_profile, 48, 30, chain_weights([(HIPS, 1.48), (SPINE, 1.65), (CHEST, 1.85), (NECK, 2.05)]), relief=torso_relief)
 stitch_relief(torso, 0.006, 0.003)
 torso.underside = FALLBACK; parts.append(torso)
-parts.append(tube("Neck", (0, 2.02, 0.06), (0, 2.30, 0.06), [(0, 0.075), (1, 0.075)], 16, 4,
+parts.append(tube("Neck", (0, 1.95, 0.06), (0, 2.30, 0.06), [(0, 0.075), (1, 0.075)], 16, 4,
                   chain_weights([(CHEST, 1.9), (NECK, 2.05), (HEAD, 2.25)]), solid="skin"))
 # high flared collar
 # high flared collar: a full cone from the shoulders up to just under the jaw, leaving only a sliver of neck
-_cy0, _cy1 = Y(119), Y(119) + 0.16
+_cy0, _cy1 = Y(122), Y(122) + 0.13          # base on the bodice, rim ~4 cm under the chin: the neck shows inside it
 _cw = chain_weights([(CHEST, 1.95), (NECK, 2.10), (HEAD, 2.22)])
-def _collar_prof(k): return [(_cy0 + t * (_cy1 - _cy0), r * k, r * k, r * k, 0.09) for t, r in ((0, 0.10), (0.25, 0.12), (0.7, 0.165), (1, 0.20))]
+def _collar_prof(k): return [(_cy0 + t * (_cy1 - _cy0), r * k, r * k, r * k, 0.09) for t, r in ((0, 0.115), (0.25, 0.135), (0.7, 0.175), (1, 0.21))]
 def _pleat(th, yy, r):
     """Six flat wedge panels round the collar, a deep V groove between each pair (the sprite draws three panels
     across the front with the button on the middle one); the panels bow out a little and the grooves open upward."""
     t = smooth((yy - _cy0) / (_cy1 - _cy0))
     d = np.abs((((th - np.pi) * 3 / np.pi) % 1.0) - 0.5)          # 0 at a groove, 0.5 at a panel's centre (the front is a centre)
-    return 0.008 * np.sin(np.pi * d) * (0.5 + 0.5 * t) - 0.024 * np.exp(-(d / 0.12) ** 2) * (0.3 + 0.7 * t)
+    return 0.008 * np.sin(np.pi * d) * (0.5 + 0.5 * t) - 0.032 * np.exp(-(d / 0.12) ** 2) * (0.3 + 0.7 * t)   # deep enough to cut through to the dark inner cone
 _collar = lathe("Collar", _collar_prof(1.0), 132, 8, _cw, relief=_pleat); _collar.solid = "collar"; parts.append(_collar)
-_inner = lathe("CollarInner", _collar_prof(0.92), 132, 8, _cw, relief=_pleat); _inner.solid = "collar"; _inner.nrm = -_inner.nrm; parts.append(_inner)
+_inner = lathe("CollarInner", _collar_prof(0.92), 132, 8, _cw); _inner.solid = "collar_in"; _inner.nrm = -_inner.nrm; parts.append(_inner)
 # the chest ribbon: a round pleated cockade with a scalloped frill edge, a gold button, and two ties below
 def cockade(name, centre, R, segs, rows, weight_fn, solid):
     """A domed disc facing +Z with radial pleats and a frilled rim."""
@@ -659,11 +663,11 @@ for sx in (1, -1):
 def _torso_front(yy):
     prof = sorted(torso_profile); ys = [q[0] for q in prof]
     return float(np.interp(yy, ys, [q[4] for q in prof])) + float(np.interp(yy, ys, [q[2] for q in prof]))
-_ring_c = np.array([0.0, Y(117), _torso_front(Y(117)) + 0.014])
+_ring_c = np.array([0.0, Y(121), _torso_front(Y(121)) + 0.014])
 parts.append(blob("CollarRing", _ring_c, (0.030, 0.030, 0.013), (1, 0, 0), (0, 0, 1), 14, 6, single(NECK), "gold"))
 parts.append(blob("CollarRingHole", _ring_c + np.array([0.0, 0.0, 0.012]), (0.012, 0.012, 0.005), (1, 0, 0), (0, 0, 1), 10, 4, single(NECK), "collar"))
 for sx in (1, -1):
-    ys_ = [Y(119), Y(123), Y(128)]
+    ys_ = [Y(123), Y(127), Y(132)]
     path = [np.array([sx * (0.012 + 0.028 * k / 2), y_, _torso_front(y_) + 0.012]) for k, y_ in enumerate(ys_)]
     parts.append(polytube(f"CollarTie_{'R' if sx > 0 else 'L'}", path, [0.016, 0.015, 0.003], 8, single(NECK), "collar", up_hint=(0, 0, 1), flat=(1.0, 0.3)))
 # the small white plate at the waist
