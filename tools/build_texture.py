@@ -220,7 +220,7 @@ for dec in DECALS:
 # ---------------------------------------------------------------- torso island
 TORSO_TOP = 2.32; TORSO_BOT = Y(190)
 x0, y0, w, h = rects["torso"]
-cloth = stains(h, w, 1.3, TORSO_TOP - TORSO_BOT, 23, zc("bodice", "lit"), BODICE_STAIN, BODICE_DEEP, 0.30, cells_m=0.24)
+cloth = stains(h, w, 1.3, TORSO_TOP - TORSO_BOT, 23, SLEEVE_WHITE, zc("skirt_mid", "stain"), zc("skirt_mid", "deep"), 0.30, cells_m=0.24)   # same cloth as the sleeves (the bodice sample was polluted by the cockade)
 vv = 1.0 - (np.arange(h) + 0.5) / h; yy = (TORSO_BOT + vv * (TORSO_TOP - TORSO_BOT))[:, None]
 uu = (np.arange(w) + 0.5) / w; th_mine = (uu * 2 * math.pi - math.pi)[None, :]
 # the crossed ribbons of the bodice: two diagonal mauve bands across the front, as in torso_relief
