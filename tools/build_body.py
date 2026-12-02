@@ -171,10 +171,10 @@ SKIRT_TOP = Y(179); TORSO_TOP = 2.32; HAIR_LO, HAIR_HI = 1.95, 2.95
 def body_uv(P, n):
     x, y, z = float(P[0]), float(P[1]), float(P[2])
     if n in ("skirt", "overskirt", "sash"):
-        th = (math.atan2(x, -z) + math.pi) / (2 * math.pi)          # seam at the back (theta = pi)
+        th = (math.atan2(x, z) + math.pi) / (2 * math.pi)           # theta = 0 at the back: the island's edges meet behind her
         return rect_uv("skirt", th, np.clip(y / SKIRT_TOP, 0, 1))
     if n in ("torso", "neck"):
-        th = (math.atan2(x, -(z - 0.08)) + math.pi) / (2 * math.pi)
+        th = (math.atan2(x, (z - 0.08)) + math.pi) / (2 * math.pi)
         return rect_uv("torso", th, np.clip((y - Y(190)) / (TORSO_TOP - Y(190)), 0, 1))
     SH, EL, WR, *_ = ARMS[n[-1]]
     A, B = (SH, EL) if n.startswith("upper") else (EL, WR)
@@ -185,7 +185,7 @@ def body_uv(P, n):
     if n.startswith("upper"): return rect_uv("sleeve_" + n[-1], th * 0.5, np.clip(t, 0, 1))
     return rect_uv("sleeve_" + n[-1], 0.5 + th * 0.5, np.clip(t, 0, 1))
 def hair_uv2(P):
-    th = (math.atan2(float(P[0]), -(float(P[2]) - HAIR_C[2])) + math.pi) / (2 * math.pi)
+    th = (math.atan2(float(P[0]), (float(P[2]) - HAIR_C[2])) + math.pi) / (2 * math.pi)
     return rect_uv("hair", th, np.clip((float(P[1]) - HAIR_LO) / (HAIR_HI - HAIR_LO), 0, 1))
 
 # a cylindrical seam: triangles that straddle theta = 0/1 need duplicated vertices on one side
@@ -267,12 +267,12 @@ for p in parts:
 lace_parts = []
 for tag, (SH, EL, WR, ua, la, ha) in ARMS.items():
     end = EL + (WR - EL) * 0.97; axis = bent_axis(EL, end, DROOP[tag]); ax = unit(end - EL)
-    c = np.array(axis[-1]) - ax * 0.015
-    r_rim = fore[-1][1] - 0.010
+    c = np.array(axis[-1]) - ax * 0.004                                # right on the rim
+    r_rim = fore[-1][1] - 0.006                                          # centred in the cone's wall thickness
     u0 = unit(np.cross(ax, (0, 1, 0))); v0 = np.cross(ax, u0)
     angs = np.linspace(0, 2 * math.pi, 72, endpoint=False)
     ring = [c + u0 * (r_rim * math.cos(a)) + v0 * (r_rim * math.sin(a)) for a in angs]
-    radii = [0.010 + 0.009 * abs(math.sin(9 * a)) for a in angs]
+    radii = [0.013 + 0.010 * abs(math.sin(9 * a)) for a in angs]
     lace_parts.append(polytube(f"CuffLace_{tag}", ring, radii, 8, single(la), "lace_purple", up_hint=ax, closed=True))
 keep = [p for p in parts if p.solid is not None and not p.name.startswith(("Palm_", "Finger_", "Thumb_", "Forearm_", "CuffLace_"))]
 keep += [p for p in parts if p.name.startswith("Forearm_") or p.name == "Face"]
