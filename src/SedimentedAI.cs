@@ -190,9 +190,10 @@ namespace Sedimented
                 teleportCooldown = 30f; quietFor = 0f; inRangeFor = 0f; impulse = true;
             }
             // caught on a step or a prop: snap the body back onto the agent
-            if ((state == State.Roam || state == State.Chase) && enemy.Rigidbody.notMovingTimer > 2.5f && enemy.NavMeshAgent.AgentVelocity.magnitude > 0.2f)
+            if ((state == State.Roam || state == State.Chase || state == State.Investigate) && enemy.Rigidbody.notMovingTimer > 5f && enemy.NavMeshAgent.AgentVelocity.magnitude > 0.2f)
             {
                 enemy.Rigidbody.Teleport(); enemy.Rigidbody.notMovingTimer = 0f;
+                Plugin.Log.LogInfo("unstuck: body snapped back onto the path");
             }
             inRangeFor = nearest ? inRangeFor + Time.deltaTime : 0f;
 

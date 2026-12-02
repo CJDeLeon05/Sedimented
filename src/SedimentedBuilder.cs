@@ -134,7 +134,10 @@ namespace Sedimented
             var cap = body.AddComponent<CapsuleCollider>();
             // the rigidbody rides erb.localPosition.y above the agent's floor point; put the capsule's bottom there plus a little clearance
             float floorBelow = Mathf.Max(0.3f, erb.transform.localPosition.y);
-            cap.direction = 1; cap.radius = 0.42f; cap.height = Plugin.BodyHeight; cap.center = new Vector3(0f, Plugin.BodyHeight / 2f - floorBelow + 0.06f, 0f); cap.sharedMaterial = mat;
+            // the body is held at height by the agent follow, so the capsule can float a step's height above the floor:
+            // stairs and small props pass under it instead of catching its bottom edge
+            const float StepClearance = 0.32f;
+            cap.direction = 1; cap.radius = 0.42f; cap.height = Plugin.BodyHeight - StepClearance; cap.center = new Vector3(0f, (Plugin.BodyHeight - StepClearance) / 2f - floorBelow + StepClearance, 0f); cap.sharedMaterial = mat;
             Plugin.Log.LogInfo("body capsule: rigidbody sits " + floorBelow.ToString("0.00") + " m above the floor, capsule bottom at " + (cap.center.y - Plugin.BodyHeight / 2f).ToString("0.00"));
             body.AddComponent<PhysGrabObjectCollider>();
             erb.gravity = true; erb.stunFromFall = false; erb.grabStun = true;
