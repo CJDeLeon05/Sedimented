@@ -1,3 +1,6 @@
+- **1.0.2**
+    - She hunts at a walking pace now (2.0 m/s, was 1.4): you have to sprint to get away from her.
+    - The in-game portrait on the README.
 - **1.0.1**
     - README: a hint of what she does.
 - **1.0.0**

@@ -16,7 +16,7 @@ namespace Sedimented
     {
         public const string Guid = "bigbootyteam.thesedimented";
         public const string Name = "TheSedimented";
-        public const string Version = "1.0.1";
+        public const string Version = "1.0.2";
         public const float BodyHeight = 2.4f;     // her physics capsule; the model's feet sit at its bottom
 
         internal static Plugin Instance;
