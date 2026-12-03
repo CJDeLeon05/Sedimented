@@ -69,7 +69,7 @@ namespace Sedimented
             Rarity = Config.Bind("Spawning", "SpawnRarity", 80f, new ConfigDescription("How likely she is to be picked in her tier (most vanilla enemies use 100).", new AcceptableValueRange<float>(1f, 100f)));
             AlwaysSpawn = Config.Bind("Spawning", "AlwaysSpawn", false, "Every level has a Sedimented (for testing).");
             WalkSpeed = Config.Bind("Movement", "RoamSpeed", 1.4f, "Roaming speed.");
-            ChaseSpeed = Config.Bind("Movement", "HuntSpeed2", 1.4f, "Hunting speed. Slow on purpose: you can walk away from her, which is what makes the stop-still rounds the real threat.");
+            ChaseSpeed = Config.Bind("Movement", "HuntSpeed2", 2.0f, "Hunting speed. About a walking pace: you have to sprint to get away from her, and the stop-still rounds are the real threat.");
             TouchDamage = Config.Bind("Movement", "TouchDamage", 35, "Damage when she reaches you during green light (0 = she only kills during blackouts).");
             GoldSheen = Config.Bind("Look", "GoldSheen", 0.6f, "How much the gold patches catch the light (0 = matte like the rest, 1 = full sheen). Not a glow: nothing shows in the dark.");
             TeleportToPlayers = Config.Bind("Movement", "TeleportToPlayers", true, "Like Limbus: when nobody has been near her for a while she appears near a player, out of their sight.");
