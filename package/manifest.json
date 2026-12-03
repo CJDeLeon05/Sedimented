@@ -2,7 +2,7 @@
     "name": "TheSedimented",
     "version_number": "1.0.1",
     "website_url": "https://github.com/CJDeLeon05/Sedimented",
-    "description": "Adds The Sedimented boss from Limbus Company, Canto X",
+    "description": "Adds The Sedimented boss from Limbus Company, Canto X, as an enemy",
     "dependencies": [
         "BepInEx-BepInExPack-5.4.2305",
         "Zehs-REPOLib-4.5.1"
