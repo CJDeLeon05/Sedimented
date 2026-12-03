@@ -1,2 +1,4 @@
+- **1.0.1**
+    - README: a short overview of what she does.
 - **1.0.0**
     - First release.
