@@ -8,6 +8,8 @@ A boss from Limbus Company's Canto X, loose in the levels.
 
 Listen for her music: it means she can hear you. When she goes quiet, you'll know what to do. Or you won't.
 
+<p align="center"><img src="https://raw.githubusercontent.com/CJDeLeon05/Sedimented/master/images/portrait.png" width="420" alt="The Sedimented"></p>
+
 ## Multiplayer
 
 Everyone in the lobby needs TheSedimented.
