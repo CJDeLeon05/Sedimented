@@ -4,11 +4,9 @@
 
 ## The Sedimented
 
-- **She hunts by ear.** When her music starts, you are in her range.
-- **Shh.** Every so often she stops, the lights around her go out and she freezes. Anyone who was in range when she shushed is in the round.
-- **Red light.** Move while it is dark and you die. Looking around is safe.
-- **Green light.** The lights come back with a clap and she carries on.
-- Other monsters caught in her blackout freeze too.
+A boss from Limbus Company's Canto X, loose in the levels.
+
+Listen for her music: it means she can hear you. When she goes quiet, you'll know what to do. Or you won't.
 
 ## Multiplayer
 
