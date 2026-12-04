@@ -62,11 +62,10 @@ def lathe_sdf(profile, X, Y_, Z, relief=None):
     d = np.maximum(d, ys[0] - Y_); d = np.maximum(d, Y_ - ys[-1])
     return d.astype(np.float32)
 
-def frill_field(X, Y_, Z, y_top, y_bot, k, phase, amp, flare, thickness=0.014, wobble=0.0, zigzag=0.018, solid=False):
+def frill_field(X, Y_, Z, y_top, y_bot, k, phase, amp, flare, thickness=0.014, wobble=0.0):
     """A frill: a thin sheet of cloth stitched to the skirt along y_top, hanging to a zigzag hem at y_bot.
     Its radius is the skirt's at the stitch line, flaring outward as it hangs, with k box pleats whose
-    amplitude grows from nothing at the stitch to `amp` at the hem; there is air under it.
-    zigzag=0 gives a straight hem; solid=True fills the tier (a pleated drum cut flat at y_top and y_bot)."""
+    amplitude grows from nothing at the stitch to `amp` at the hem; there is air under it."""
     prof = sorted(skirt_profile); ys = [r[0] for r in prof]
     a = float(np.interp(y_top, ys, [r[1] for r in prof])); zf = float(np.interp(y_top, ys, [r[2] for r in prof])); zb = float(np.interp(y_top, ys, [r[3] for r in prof]))
     th = np.arctan2(X, -Z); sn, cs = np.sin(th), np.cos(th)
@@ -77,8 +76,8 @@ def frill_field(X, Y_, Z, y_top, y_bot, k, phase, amp, flare, thickness=0.014, w
     spread = t ** 2.2                                                                            # hangs straight, then curves out toward the floor
     R = R0 + flare * spread + amp * (0.25 + 0.75 * spread) * tri * (1 + wobble * np.sin(3 * th + 1))
     rho = np.sqrt(X * X + Z * Z)
-    sheet = (rho - R) if solid else np.abs(rho - R) - thickness / 2
-    hem = y_bot + zigzag * (0.5 - tri)                                                           # the troughs hang lower: a zigzag edge
+    sheet = np.abs(rho - R) - thickness / 2
+    hem = y_bot + 0.018 * (0.5 - tri)                                                            # the troughs hang lower: a zigzag edge
     sheet = np.maximum(sheet, hem - Y_); sheet = np.maximum(sheet, Y_ - y_top)
     return sheet.astype(np.float32)
 
@@ -112,13 +111,11 @@ ARMS = {"R": (np.array(SH_R, np.float32), np.array(EL_R, np.float32), np.array(W
 def body_fields(X, Y_, Z):
     f = {}
     f["skirt"] = lathe_sdf(skirt_profile, X, Y_, Z, relief=skirt_relief_v2)
-    # the hem is three pieces cut cleanly on the sprite's tier lines (the user's cut planes A3 = row 300, A2 = row 332):
-    # the lumpy skirt body ends flat at row 300; the small tier is a solid pleated drum from 300 to 332 with a straight
-    # hem; the flounce is a solid pleated drum from 332 to the floor, curving outward near its zigzag hem so it lies
-    # out flatter over the floor (a trumpet foot). Hard unions, so each step stays sharp.
-    f["skirt"] = np.maximum(f["skirt"], Y(300) - Y_)
-    f["frill"] = np.minimum(frill_field(X, Y_, Z, Y(300), Y(332), 22, 1.2, 0.045, 0.08, wobble=0.25, zigzag=0.0, solid=True),
-                            frill_field(X, Y_, Z, Y(332), Y(369), 28, 0.3, 0.070, 0.16, wobble=0.3, solid=True))
+    f["skirt"] = np.maximum(f["skirt"], Y(352) - Y_)                                               # the solid skirt ends under the main frill's top
+    # the tiers on the sprite's rows: each hangs almost straight, then curves outward near its hem so the
+    # flounce lies out flatter over the floor (a trumpet foot) instead of dropping straight down
+    f["frill"] = np.minimum(frill_field(X, Y_, Z, Y(302), Y(331), 22, 1.2, 0.045, 0.08, wobble=0.25),
+                            frill_field(X, Y_, Z, Y(333), Y(369), 28, 0.3, 0.070, 0.16, wobble=0.3))
     f["torso"] = lathe_sdf(torso_profile, X, Y_, Z, relief=torso_relief)
     f["neck"] = sd_capsule(X, Y_, Z, NECK_A, NECK_B, 0.075, 0.075)
     # the drape, sculpted like the sprite: three rolled swags across the back, each sagging at the centre and
@@ -546,6 +543,52 @@ for (v, f, n, bones, reach, colour) in HAND_MESHES:
     hand_meshes.append((v, n, uv, f, bw, vc, "hand", "Hand_R" if any("_R" in b for b in bones) else "Hand_L"))
 V, N, UV, TRI, BWm, VC, SEC, PART = merge((bv, bn, buv, bf, BW, bvc, "body", bpart), (hv, hn, huv, hf, HBW, hvc, "hair", hpart),
                                           (pv, pn, puv, ptri, pbw, pvc, "parts", pnames), (fan_v, fan_n, fan_uv, fan_tri, fan_bw, fan_vc, "fan", "Fan"), *hand_meshes)
+# the hem cut into parts on the sprite's tier lines (the user's cut planes: A3 = row 300, A2 = row 332). The shape is
+# untouched: triangles crossing a plane are sliced on it (shared cut vertices, one copy per side, so each band is its
+# own closed part), then everything of the skirt and the frills in a band becomes one part.
+def cut_bands(V, N, UV, TRI, BWm, VC, SEC, PART, members, planes):
+    """planes: [(y, name_below), ...] from the top down; members: the part names to cut. Returns the new TRI."""
+    planes = sorted(planes, key=lambda t: -t[0]); tris = [TRI[i:i + 3] for i in range(0, len(TRI), 3)]
+    def lerp_vertex(a, b, t, side):
+        key = (min(a, b), max(a, b), side)
+        if key in cache: return cache[key]
+        V.append([V[a][k] * (1 - t) + V[b][k] * t for k in range(3)])
+        n = [N[a][k] * (1 - t) + N[b][k] * t for k in range(3)]; ln = math.sqrt(sum(c * c for c in n)) or 1.0
+        N.append([c / ln for c in n]); UV.append([UV[a][k] * (1 - t) + UV[b][k] * t for k in range(2)])
+        VC.append([VC[a][k] * (1 - t) + VC[b][k] * t for k in range(len(VC[a]))])
+        w = {}
+        for bn_, bw_ in BWm[a]: w[bn_] = w.get(bn_, 0.0) + bw_ * (1 - t)
+        for bn_, bw_ in BWm[b]: w[bn_] = w.get(bn_, 0.0) + bw_ * t
+        BWm.append(sorted(w.items(), key=lambda kv: -kv[1])[:4]); SEC.append(SEC[a]); PART.append(PART[a])
+        cache[key] = len(V) - 1; return cache[key]
+    for yp, _ in planes:
+        cache = {}; out = []
+        for tri in tris:
+            if not all(PART[i] in members for i in tri): out.append(tri); continue
+            above = [V[i][1] > yp for i in tri]
+            if all(above) or not any(above): out.append(tri); continue
+            lone = [k for k in range(3) if above[k] == (sum(above) == 1)][0]           # the corner alone on its side
+            a, b, c = tri[lone], tri[(lone + 1) % 3], tri[(lone + 2) % 3]
+            tab = (yp - V[a][1]) / (V[b][1] - V[a][1]); tac = (yp - V[a][1]) / (V[c][1] - V[a][1])
+            sa = above[lone]                                                              # a's side: True = above
+            ab_a, ac_a = lerp_vertex(a, b, tab, sa), lerp_vertex(a, c, tac, sa)           # copies for a's side
+            ab_o, ac_o = lerp_vertex(a, b, tab, not sa), lerp_vertex(a, c, tac, not sa)   # copies for the other side
+            out += [[a, ab_a, ac_a], [ab_o, b, c], [ab_o, c, ac_o]]
+        tris = out
+    # name every member vertex by its band (cut vertices sit on a plane: they take the band of their own side)
+    tri_of = {}
+    for tri in tris:
+        for i in tri: tri_of.setdefault(i, tri)
+    for i in range(len(V)):
+        if PART[i] not in members: continue
+        # a vertex exactly on a plane belongs to its triangles' side (one copy per side): use a triangle's centroid height
+        t = tri_of.get(i); yc = sum(V[j][1] for j in t) / 3 if t else V[i][1]
+        for yp, name in planes:
+            if yc < yp: PART[i] = name
+        if PART[i] == "Frill": PART[i] = "Skirt"                                 # whatever of the frills pokes above the top cut
+    return [int(i) for tri in tris for i in tri]
+TRI = cut_bands(V, N, UV, TRI, BWm, VC, SEC, PART, {"Skirt", "Frill"}, [(Y(300), "Tier"), (Y(332), "Flounce")])
+print(f"hem cut into parts: {len(V)} verts, {len(TRI)//3} tris; " + ", ".join(f"{n} {PART.count(n)}" for n in ("Skirt", "Tier", "Flounce", "Frill")))
 # feet on the floor: the hem is the lowest point
 _ymin = min(v[1] for v in V)
 for v in V: v[1] -= _ymin
