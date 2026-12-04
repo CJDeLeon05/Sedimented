@@ -307,15 +307,30 @@ x0, y0, w, h = rects["sash"]
 band = np.broadcast_to(PLUM, (h, w, 3)) * (0.9 + 0.2 * value_noise(h, w, 2, 40, 5))[..., None]
 rect_fill("sash", band)
 
-# ---------------------------------------------------------------- hair: the rule, on the cylinder the island was unwrapped from
+# ---------------------------------------------------------------- hair: the rule, painted on the real hair surface
+# Each texel takes the position and normal of the hair vertices nearest to it in UV space (not a stand-in cylinder),
+# so the strands converge on the bun across the crown as well, and the island's pole at the crown has nothing to show.
 x0, y0, w, h = rects["hair"]
-uu = (np.arange(w) + 0.5) / w; vv = 1.0 - (np.arange(h) + 0.5) / h
-U, V = np.meshgrid(uu, vv); th = U * 2 * math.pi - math.pi; yy = 1.95 + V * (2.95 - 1.95)
-_f = np.sqrt(np.clip(1 - ((yy - HAIR_C[1]) / HAIR_R[1]) ** 2, 0.02, 1))
-P = np.stack([HAIR_R[0] * _f * np.sin(th), yy, HAIR_C[2] + HAIR_R[2] * _f * np.cos(th)], -1); N = np.stack([np.sin(th), 0 * th, np.cos(th)], -1)
+from scipy.spatial import cKDTree
+_gen = m["gen"]; _Vb = np.asarray(m["v"], np.float32).reshape(-1, 3); _Nb = np.asarray(m["n"], np.float32).reshape(-1, 3)
+_UVb = np.asarray(m["uv"], np.float32).reshape(-1, 2); _hi = np.where(np.asarray(m["part"]) == "Hair")[0]
+_Pg = _Vb[_hi] / _gen["scale"] + np.array([0, _gen["y_offset"], 0], np.float32)          # back to generator space
+# the outer surface only: the cavity wall round the face shares the island's texels and would speckle the lookup
+_out = ((_Pg - np.array(HAIR_C, np.float32)) * _Nb[_hi]).sum(1) > 0
+_hi, _Pg = _hi[_out], _Pg[_out]
+_px = np.stack([_UVb[_hi, 0] * ATLAS, (1 - _UVb[_hi, 1]) * ATLAS], -1)
+_tx, _ty = np.meshgrid(x0 + np.arange(w) + 0.5, y0 + np.arange(h) + 0.5)
+_d, _k = cKDTree(_px).query(np.stack([_tx.ravel(), _ty.ravel()], -1), k=6)
+_wt = 1.0 / np.maximum(_d, 0.5); _wt /= _wt.sum(1, keepdims=True)
+from scipy.ndimage import gaussian_filter
+P = (_Pg[_k] * _wt[..., None]).sum(1).reshape(h, w, 3); P = np.stack([gaussian_filter(P[..., i], 2.0) for i in range(3)], -1).astype(np.float32)
+N = (_Nb[_hi][_k] * _wt[..., None]).sum(1).reshape(h, w, 3); N = np.stack([gaussian_filter(N[..., i], 2.0) for i in range(3)], -1)
+N = (N / np.maximum(np.linalg.norm(N, axis=-1, keepdims=True), 1e-6)).astype(np.float32)
 _hair = shade_hair(P, N)
 rect_fill("hair", _hair)
-_g = hair_strands(P[..., 0], P[..., 1], P[..., 2]); _gf = hair_strands(P[..., 0], P[..., 1], P[..., 2], n=47, width=0.20, wave=0.10)
+_g = hair_strands(P[..., 0], P[..., 1], P[..., 2]); _gf = hair_strands(P[..., 0], P[..., 1], P[..., 2], n=47, width=0.20)
+_pole = smooth((np.sqrt(P[..., 0] ** 2 + (P[..., 2] - HAIR_C[2]) ** 2) - 0.05) / 0.12)      # same fade as the colour (see shade_hair)
+_g = _g * _pole; _gf = _gf * _pole
 height_fill("hair", -(0.7 * _g + 0.25 * _gf).astype(np.float32))
 
 # ---------------------------------------------------------------- the locks: cream, darker toward the tip, strands running down them
