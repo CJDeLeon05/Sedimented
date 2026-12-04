@@ -341,7 +341,7 @@ def split_rects(verts, faces, normals, uv_a, uv_b, in_b, weights, name_a, name_b
     return np.array(verts, np.float32), np.array(faces, np.int64), np.array(normals, np.float32), uvs, weights, extra
 hv, hf, hn, huv, HBW, HEX = split_rects(hv, hf, hn, huv, huv_lock, is_lock, HBW, "hair", "lock")
 print(f"lock island: {int(is_lock.sum())} verts")
-hv, hf, hn, huv, HBW, _ = split_seam(hv, hf, hn, huv, HBW, HEX)
+hv, hf, hn, huv, HBW, HEX = split_seam(hv, hf, hn, huv, HBW, HEX)
 print(f"seams split: body {len(bv)} verts, hair {len(hv)} verts")
 
 # ---------------------------------------------------------------- hands with jointed fingers, cuff lace seated in the rim, kept parts
@@ -428,9 +428,9 @@ for p in parts:
     if p.name in ("SashTail_R", "SashTail_L"): keep.append(p)
 
 def part_mesh(plist):
-    v = []; n = []; uv = []; tri = []; bw = []; vc = []
+    v = []; n = []; uv = []; tri = []; bw = []; vc = []; names_ = []
     for p in plist:
-        base = len(v); nr, ns = p.nr, p.ns
+        base = len(v); nr, ns = p.nr, p.ns; names_.extend([p.name] * ((nr + 1) * (ns + 1)))
         if p.solid:
             x0, y0, w, h = rects["solid:" + p.solid]
             cols = np.broadcast_to(np.array(SOLIDS[p.solid][1], np.float32), p.pos.shape)
@@ -453,8 +453,8 @@ def part_mesh(plist):
                     if np.linalg.norm(nn) < 1e-10: continue
                     if np.dot(nn, np.array(n[t[0]]) + np.array(n[t[1]]) + np.array(n[t[2]])) < 0: t = (t[0], t[2], t[1])
                     tri.extend(t)
-    return v, n, uv, tri, bw, vc
-pv, pn, puv, ptri, pbw, pvc = part_mesh(keep + hand_parts + lace_parts)
+    return v, n, uv, tri, bw, vc, names_
+pv, pn, puv, ptri, pbw, pvc, pnames = part_mesh(keep + hand_parts + lace_parts)
 
 # ---------------------------------------------------------------- preview colours for the body/hair (projection + rule, as before)
 bvc = shade(bv[None], bn[None], "body")[0]
@@ -501,21 +501,28 @@ def pack(BWl):
     return bi, bwf
 
 def merge(*meshes):
-    V = []; N = []; UV = []; TRI = []; BWm = []; VC = []; SEC = []
-    for (v, n, uv, tri, bw, vc, sec) in meshes:
+    V = []; N = []; UV = []; TRI = []; BWm = []; VC = []; SEC = []; PART = []
+    for (v, n, uv, tri, bw, vc, sec, part) in meshes:
         base = len(V)
         V.extend(map(list, v)); N.extend(map(list, n)); UV.extend(map(list, uv)); BWm.extend(bw); VC.extend(map(list, vc)); SEC.extend([sec] * len(v))
+        PART.extend([part] * len(v) if isinstance(part, str) else list(part))
         TRI.extend(int(base + t) for t in np.asarray(tri).reshape(-1))
-    return V, N, UV, TRI, BWm, VC, SEC
+    return V, N, UV, TRI, BWm, VC, SEC, PART
+# the body's vertices named by the region that owns them (the same rule that picks each triangle's island)
+_REGION_NAME = {"skirt": "Skirt", "frill": "Frill", "overskirt": "Overskirt", "sash": "Sash", "torso": "Torso", "neck": "Neck",
+                "upper_R": "UpperArm_R", "fore_R": "Forearm_R", "upper_L": "UpperArm_L", "fore_L": "Forearm_L"}
+_, _vcomp = body_fields(bv[:, 0], bv[:, 1], bv[:, 2])
+bpart = [_REGION_NAME.get(names[i], names[i]) for i in np.argmin(np.stack([_vcomp[n] for n in names], 0), 0)]
+hpart = ["Lock" if e == "lock" else "Hair" for e in HEX]
 hand_meshes = []
 for (v, f, n, bones, reach, colour) in HAND_MESHES:
     x0, y0, w, h = rects["solid:" + colour]
     uv = [[(x0 + r * w) / ATLAS, 1.0 - (y0 + h / 2) / ATLAS] for r in reach]
     bw = [[(b, 1.0)] for b in bones]
     vc = [list(np.array(SOLIDS[colour][0]) * (1 - r) + np.array(SOLIDS[colour][1]) * r) for r in reach]
-    hand_meshes.append((v, n, uv, f, bw, vc, "hand"))
-V, N, UV, TRI, BWm, VC, SEC = merge((bv, bn, buv, bf, BW, bvc, "body"), (hv, hn, huv, hf, HBW, hvc, "hair"), (pv, pn, puv, ptri, pbw, pvc, "parts"),
-                                    (fan_v, fan_n, fan_uv, fan_tri, fan_bw, fan_vc, "fan"), *hand_meshes)
+    hand_meshes.append((v, n, uv, f, bw, vc, "hand", "Hand_R" if any("_R" in b for b in bones) else "Hand_L"))
+V, N, UV, TRI, BWm, VC, SEC, PART = merge((bv, bn, buv, bf, BW, bvc, "body", bpart), (hv, hn, huv, hf, HBW, hvc, "hair", hpart),
+                                          (pv, pn, puv, ptri, pbw, pvc, "parts", pnames), (fan_v, fan_n, fan_uv, fan_tri, fan_bw, fan_vc, "fan", "Fan"), *hand_meshes)
 # feet on the floor: the hem is the lowest point
 _ymin = min(v[1] for v in V)
 for v in V: v[1] -= _ymin
@@ -530,7 +537,10 @@ bi, bwf = pack(BWm)
 out = {"height": TARGET_HEIGHT, "bones": bones_out,
        "v": [round(float(c), 5) for p in V for c in p], "n": [round(float(c), 4) for p in N for c in p],
        "uv": [round(float(c), 6) for p in UV for c in p], "tri": TRI, "bi": bi, "bw": bwf,
-       "vc": [round(float(c), 4) for p in VC for c in p], "section": SEC, "rects": rects}
+       "vc": [round(float(c), 4) for p in VC for c in p], "section": SEC, "part": PART, "rects": rects,
+       # back to the generator's space and the front sprite's pixels: gen = json / scale + (0, y_offset, 0);
+       # col = (axis - gen_x / s) / ups, row = (bot - gen_y / s) / ups  (the generator's X(col) / Y(row))
+       "gen": {"scale": _s, "y_offset": float(_ymin), "s": float(F.s), "axis": float(F.axis), "bot": float(F.bot), "ups": int(UPS), "atlas": int(ATLAS)}}
 with open(os.path.join(REPO_ROOT, "model", "sedimented_model_v2.json"), "w") as fh: json.dump(out, fh, separators=(",", ":"))
 print(f"wrote sedimented_model_v2.json: {len(V)} verts, {len(TRI)//3} tris, {len(bones_out)} bones")
 
