@@ -57,6 +57,7 @@ namespace Sedimented
         // audio
         internal static ConfigEntry<float> MusicVolume;
         internal static ConfigEntry<float> VoiceVolume;
+
         private void Awake()
         {
             Instance = this; Log = Logger;
