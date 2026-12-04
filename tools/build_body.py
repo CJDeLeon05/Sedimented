@@ -239,11 +239,14 @@ HBW = [hair_weights(P) for P in hv]
 ATLAS = 4096
 rects = {}   # name -> (x, y, w, h) in atlas pixels
 def place(name, x, y, w, h): rects[name] = (x, y, w, h)
-place("skirt", 16, 16, 2560, 1400)        # u around, v up: 2.5 m circumference x 1.4 m height
-place("overskirt", 2600, 16, 1480, 700)   # the draped layer gets its own island (it lies over the skirt)
-place("sash", 2600, 740, 1480, 120)
-place("torso", 16, 1440, 1024, 560)
-place("sleeve_R", 1064, 1440, 960, 560)
+place("skirt", 48, 16, 2496, 1400)        # u around, v up: 2.5 m circumference x 1.4 m height; 48 px seam gutter on its left (build_texture WRAP)
+# the draped layer and the sash get their own islands (they lie over the skirt); both are cylindrical with the seam at
+# the back. Seam-split triangles reach ~22 px (overskirt) / ~58 px (sash) past their island, so the islands sit clear of the
+# skirt island by its 48 px gutter plus their own (32 / 64, build_texture WRAP), and the sash's gutter ends at the atlas edge
+place("overskirt", 2632, 16, 1408, 700)
+place("sash", 2656, 740, 1376, 120)
+place("torso", 56, 1440, 992, 560)        # 40 px seam gutter both sides: its back-seam triangles reach ~39 px
+place("sleeve_R", 1100, 1440, 928, 560)   # ends 2040 incl. gutter: just short of the hair gutter (2300 - HAIR_WRAP)
 place("hair", 2300, 1440, 1024, 560)        # 276 px free on its left, 772 on its right: room for the seam wrap (HAIR_WRAP)
 HAIR_WRAP = 256                               # the hair's seam gutter, both sides (the other cylindrical islands get 12)
 place("sleeve_L", 2104, 2016, 960, 560)
