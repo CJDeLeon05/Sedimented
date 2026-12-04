@@ -57,10 +57,6 @@ namespace Sedimented
         // audio
         internal static ConfigEntry<float> MusicVolume;
         internal static ConfigEntry<float> VoiceVolume;
-        // testing
-        internal static ConfigEntry<KeyboardShortcut> PreviewKey;
-        internal static ConfigEntry<float> SpawnDistance;
-
         private void Awake()
         {
             Instance = this; Log = Logger;
@@ -90,8 +86,6 @@ namespace Sedimented
             ShadeStrength = Config.Bind("Blackout", "ShadeStrength", 0.92f, "How dark the screen gets (0-1).");
             MusicVolume = Config.Bind("Audio", "MusicVolume", 0.8f, "Her theme while she hunts.");
             VoiceVolume = Config.Bind("Audio", "VoiceVolume", 1.0f, "The shh / detected / lights sounds.");
-            PreviewKey = Config.Bind("Testing", "PreviewModelKey", KeyboardShortcut.Empty, "Off unless you set a key (e.g. F4). Spawns a static copy of her model in front of you (no AI); Shift+key removes them.");
-            SpawnDistance = Config.Bind("Testing", "PreviewDistance", 4f, "How far in front of you the preview appears.");
 
             string dir = Path.GetDirectoryName(Info.Location);
             string bundlePath = Path.Combine(dir, "sedimented");
@@ -132,22 +126,6 @@ namespace Sedimented
                 if (NormalMap) Graphics.Blit(NormalMap, warmRt);
                 if (SheenMask) Graphics.Blit(SheenMask, warmRt);
             }
-            if (ModelPrefab == null || !PreviewKey.Value.IsDown()) return;
-            if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
-            {
-                foreach (var s in FindObjectsByType<SedimentedIdle>(FindObjectsSortMode.None)) if (!s.GetComponentInParent<Enemy>()) Destroy(s.transform.root.gameObject);
-                return;
-            }
-            PlayerAvatar player = PlayerAvatar.instance;
-            if (player == null) { Log.LogWarning("no player avatar yet; join a level first"); return; }
-            Transform cam = Camera.main != null ? Camera.main.transform : player.transform;
-            Vector3 fwd = cam.forward; fwd.y = 0f; fwd.Normalize();
-            Vector3 pos = player.transform.position + fwd * SpawnDistance.Value;
-            if (Physics.Raycast(pos + Vector3.up * 2f, Vector3.down, out RaycastHit hit, 10f, LayerMask.GetMask("Default"))) pos = hit.point;
-            GameObject go = Instantiate(ModelPrefab, pos, Quaternion.LookRotation(-fwd, Vector3.up));
-            go.name = "The Sedimented (preview)";
-            ApplyGameLook(go);
-            go.AddComponent<SedimentedIdle>();
         }
 
         /// <summary>Re-targets the bundled Standard material onto the game's own opaque shader so she is lit like everything else.</summary>

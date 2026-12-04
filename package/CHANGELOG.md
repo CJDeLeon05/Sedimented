@@ -1,5 +1,5 @@
 - **1.0.3**
-    - The model-preview key (F4) no longer ships enabled. It is off unless you set a key in the config.
+    - Removed the model-preview key (F4) that shipped in 1.0.2.
 - **1.0.2**
     - She hunts at a walking pace now (2.0 m/s, was 1.4): you have to sprint to get away from her.
     - The in-game portrait on the README.
