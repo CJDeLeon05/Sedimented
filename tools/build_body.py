@@ -62,19 +62,27 @@ def lathe_sdf(profile, X, Y_, Z, relief=None):
     d = np.maximum(d, ys[0] - Y_); d = np.maximum(d, Y_ - ys[-1])
     return d.astype(np.float32)
 
-def frill_field(X, Y_, Z, y_top, y_bot, k, phase, amp, flare, thickness=0.014, wobble=0.0):
-    """A frill: a thin sheet of cloth stitched to the skirt along y_top, hanging to a zigzag hem at y_bot.
-    Its radius is the skirt's at the stitch line, flaring outward as it hangs, with k box pleats whose
-    amplitude grows from nothing at the stitch to `amp` at the hem; there is air under it."""
+def frill_radius(th, t, y_top, k, phase, amp, flare, wobble=0.0):
+    """Radius of a frill sheet at angle th and hang t (0 at the stitch, 1 at the hem): the skirt's radius at the stitch
+    line, flaring outward as it hangs, with k box pleats whose amplitude grows from a quarter at the stitch to `amp` at the hem."""
     prof = sorted(skirt_profile); ys = [r[0] for r in prof]
     a = float(np.interp(y_top, ys, [r[1] for r in prof])); zf = float(np.interp(y_top, ys, [r[2] for r in prof])); zb = float(np.interp(y_top, ys, [r[3] for r in prof]))
-    th = np.arctan2(X, -Z); sn, cs = np.sin(th), np.cos(th)
-    b = np.where(-cs > 0, zf, zb)
+    sn, cs = np.sin(th), np.cos(th); b = np.where(-cs > 0, zf, zb)
     R0 = 1.0 / np.sqrt((sn / max(a, 1e-3)) ** 2 + (cs / np.maximum(b, 1e-3)) ** 2) + 0.004      # just outside the skirt at the stitch
-    t = np.clip((y_top - Y_) / max(1e-6, (y_top - y_bot)), 0, 1)                                  # 0 at the stitch, 1 at the hem
     tri = 2 * np.abs((((k * th + phase) / (2 * np.pi)) % 1.0) - 0.5) - 0.5                       # -0.5..0.5 sharp pleats
     spread = t ** 2.2                                                                            # hangs straight, then curves out toward the floor
-    R = R0 + flare * spread + amp * (0.25 + 0.75 * spread) * tri * (1 + wobble * np.sin(3 * th + 1))
+    return R0 + flare * spread + amp * (0.25 + 0.75 * spread) * tri * (1 + wobble * np.sin(3 * th + 1))
+def frill_field(X, Y_, Z, y_top, y_bot, k, phase, amp, flare, thickness=0.014, wobble=0.0, meet=None):
+    """A frill: a thin sheet of cloth stitched to the skirt along y_top, hanging to a zigzag hem at y_bot (see
+    frill_radius); there is air under it. meet = (y_top_above, k, phase, amp, flare, wobble) of the sheet stitched
+    above this one: this sheet's top then takes that sheet's hem radius, pleats included, and blends into its own
+    shape over the first fifth of its hang, so the two layers meet at the seam all the way round."""
+    th = np.arctan2(X, -Z)
+    t = np.clip((y_top - Y_) / max(1e-6, (y_top - y_bot)), 0, 1)                                  # 0 at the stitch, 1 at the hem
+    tri = 2 * np.abs((((k * th + phase) / (2 * np.pi)) % 1.0) - 0.5) - 0.5                       # -0.5..0.5 sharp pleats (for the hem)
+    R = frill_radius(th, t, y_top, k, phase, amp, flare, wobble)
+    if meet is not None:
+        Rm = frill_radius(th, 1.0, *meet); R = R + (Rm - frill_radius(th, 0.0, y_top, k, phase, amp, flare, wobble)) * (1 - smooth(t / 0.2))
     rho = np.sqrt(X * X + Z * Z)
     sheet = np.abs(rho - R) - thickness / 2
     hem = y_bot + 0.018 * (0.5 - tri)                                                            # the troughs hang lower: a zigzag edge
@@ -108,14 +116,19 @@ def cut_normal(tag, ax): return unit(ax + np.array([0, CUT_TILT[tag], 0], np.flo
 ARMS = {"R": (np.array(SH_R, np.float32), np.array(EL_R, np.float32), np.array(WR_R, np.float32), UA_R, LA_R, HA_R),
         "L": (np.array(SH_L, np.float32), np.array(EL_L, np.float32), np.array(WR_L, np.float32), UA_L, LA_L, HA_L)}
 
+# the two hem sheets: (y_top, y_bot, k, phase, amp, flare, thickness, wobble). The small tier hangs half a row past
+# the flounce's top (its hem used to stop two rows short, leaving bare skirt and air under its pleats), and the
+# flounce's top is shaped to the tier's hem (FRILL1_MEET), so the seam at row 332 is closed all the way round.
+FRILL1 = (Y(302), Y(332.5), 22, 1.2, 0.045, 0.08, 0.014, 0.25)
+FRILL2 = (Y(333), Y(369), 28, 0.3, 0.070, 0.16, 0.014, 0.3)
+FRILL1_MEET = (FRILL1[0], FRILL1[2], FRILL1[3], FRILL1[4], FRILL1[5], FRILL1[7])
 def body_fields(X, Y_, Z):
     f = {}
     f["skirt"] = lathe_sdf(skirt_profile, X, Y_, Z, relief=skirt_relief_v2)
     f["skirt"] = np.maximum(f["skirt"], Y(352) - Y_)                                               # the solid skirt ends under the main frill's top
     # the tiers on the sprite's rows: each hangs almost straight, then curves outward near its hem so the
     # flounce lies out flatter over the floor (a trumpet foot) instead of dropping straight down
-    f["frill"] = np.minimum(frill_field(X, Y_, Z, Y(302), Y(331), 22, 1.2, 0.045, 0.08, wobble=0.25),
-                            frill_field(X, Y_, Z, Y(333), Y(369), 28, 0.3, 0.070, 0.16, wobble=0.3))
+    f["frill"] = np.minimum(frill_field(X, Y_, Z, *FRILL1), frill_field(X, Y_, Z, *FRILL2, meet=FRILL1_MEET))
     f["torso"] = lathe_sdf(torso_profile, X, Y_, Z, relief=torso_relief)
     f["neck"] = sd_capsule(X, Y_, Z, NECK_A, NECK_B, 0.075, 0.075)
     # the drape, sculpted like the sprite: three rolled swags across the back, each sagging at the centre and
@@ -546,8 +559,11 @@ V, N, UV, TRI, BWm, VC, SEC, PART = merge((bv, bn, buv, bf, BW, bvc, "body", bpa
 # the hem cut into parts on the sprite's tier lines (the user's cut planes: A3 = row 300, A2 = row 332). The shape is
 # untouched: triangles crossing a plane are sliced on it (shared cut vertices, one copy per side, so each band is its
 # own closed part), then everything of the skirt and the frills in a band becomes one part.
-def cut_bands(V, N, UV, TRI, BWm, VC, SEC, PART, members, planes):
-    """planes: [(y, name_below), ...] from the top down; members: the part names to cut. Returns the new TRI."""
+def cut_bands(V, N, UV, TRI, BWm, VC, SEC, PART, members, planes, SHEET=None, sheet_names=None):
+    """planes: [(y, name_below), ...] from the top down; members: the part names to cut. Returns the new TRI.
+    SHEET (per vertex, 0 = none) names a cloth layer that keeps its own part whatever side of a plane it hangs on
+    (sheet_names[id]); the planes then only decide the solid cloth between the layers."""
+    if SHEET is None: SHEET = [0] * len(V)
     planes = sorted(planes, key=lambda t: -t[0]); tris = [TRI[i:i + 3] for i in range(0, len(TRI), 3)]
     def lerp_vertex(a, b, t, side):
         key = (min(a, b), max(a, b), side)
@@ -559,7 +575,7 @@ def cut_bands(V, N, UV, TRI, BWm, VC, SEC, PART, members, planes):
         w = {}
         for bn_, bw_ in BWm[a]: w[bn_] = w.get(bn_, 0.0) + bw_ * (1 - t)
         for bn_, bw_ in BWm[b]: w[bn_] = w.get(bn_, 0.0) + bw_ * t
-        BWm.append(sorted(w.items(), key=lambda kv: -kv[1])[:4]); SEC.append(SEC[a]); PART.append(PART[a])
+        BWm.append(sorted(w.items(), key=lambda kv: -kv[1])[:4]); SEC.append(SEC[a]); PART.append(PART[a]); SHEET.append(SHEET[a] or SHEET[b])
         cache[key] = len(V) - 1; return cache[key]
     for yp, _ in planes:
         cache = {}; out = []
@@ -585,9 +601,16 @@ def cut_bands(V, N, UV, TRI, BWm, VC, SEC, PART, members, planes):
         t = tri_of.get(i); yc = sum(V[j][1] for j in t) / 3 if t else V[i][1]
         for yp, name in planes:
             if yc < yp: PART[i] = name
+        if SHEET[i] and sheet_names: PART[i] = sheet_names[SHEET[i]]          # a cloth layer stays whole (its hem may dip past a plane)
         if PART[i] == "Frill": PART[i] = "Skirt"                                 # whatever of the frills pokes above the top cut
     return [int(i) for tri in tris for i in tri]
-TRI = cut_bands(V, N, UV, TRI, BWm, VC, SEC, PART, {"Skirt", "Frill"}, [(Y(300), "Tier"), (Y(332), "Flounce")])
+# which frill sheet a frill vertex is on (1 = the small tier, 2 = the flounce): the nearer of the two fields
+_fr1 = frill_field(bv[:, 0], bv[:, 1], bv[:, 2], *FRILL1)
+_fr2 = frill_field(bv[:, 0], bv[:, 1], bv[:, 2], *FRILL2, meet=FRILL1_MEET)
+SHEET = [((1 if _fr1[i] <= _fr2[i] else 2) if bpart[i] == "Frill" else 0) for i in range(len(bv))] + [0] * (len(V) - len(bv))
+# the solid skirt is cut on the flounce's top edge (row 333, 8 mm under the user's A2 plane): the strip of bare skirt
+# between the two sheets reads as the upper layer, so it must not end up in Flounce
+TRI = cut_bands(V, N, UV, TRI, BWm, VC, SEC, PART, {"Skirt", "Frill"}, [(Y(300), "Tier"), (Y(333), "Flounce")], SHEET, {1: "Tier", 2: "Flounce"})
 print(f"hem cut into parts: {len(V)} verts, {len(TRI)//3} tris; " + ", ".join(f"{n} {PART.count(n)}" for n in ("Skirt", "Tier", "Flounce", "Frill")))
 # feet on the floor: the hem is the lowest point
 _ymin = min(v[1] for v in V)

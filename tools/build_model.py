@@ -248,18 +248,15 @@ def shade_hair(P, N):
     k = 0.55 * back * smooth((2.58 - P[..., 1]) / 0.30) + 0.35 * smooth((2.32 - P[..., 1]) / 0.12)
     k = np.clip(k, 0, 1)
     col = HAIR_COLOUR[None, None, :] * (1 - k[..., None]) + HAIR_SHADOW[None, None, :] * k[..., None]
+    col = col * (1.0 + 0.03 * np.cos(14 * th) * smooth((P[..., 1] - 2.25) / 0.3))[..., None]
     col = col * (1.0 + 0.04 * np.clip(N[..., 1], 0, 1))[..., None]
-    g = hair_strands(P[..., 0], P[..., 1], P[..., 2]); gf = hair_strands(P[..., 0], P[..., 1], P[..., 2], n=47, width=0.20)
+    g = hair_strands(P[..., 0], P[..., 1], P[..., 2]); gf = hair_strands(P[..., 0], P[..., 1], P[..., 2], n=47, width=0.20, wave=0.10)
     # beside a lock the strands run straight down, as the lock's own do, so the two islands meet without a visible change
     thl = np.arctan2(P[..., 0], P[..., 2] - HAIR_C[2]); dl = np.full(np.shape(thl), 9.0)
     for tk, yk in _LOCK_THY: dl = np.minimum(dl, np.sqrt(((thl - tk) * 0.30) ** 2 + (P[..., 1] - yk) ** 2))
     wl = smooth((0.11 - dl) / 0.07)
     gv = np.exp(-(((((thl * 36 / (2 * np.pi)) + 0.08 * np.sin(5 * P[..., 1])) % 1.0) - 0.5) / 0.14) ** 2)
     g = g * (1 - wl) + 0.8 * gv * wl; gf = gf * (1 - wl)
-    # no painted strands at the island's pole (the crown, within ~15 cm of the head's axis): the pinched texels there
-    # have no stable tangent direction, so anything painted turns into rings. The mesh grooves carry the flow there.
-    pole = smooth((np.sqrt(P[..., 0] ** 2 + (P[..., 2] - HAIR_C[2]) ** 2) - 0.05) / 0.12)
-    g = g * pole; gf = gf * pole
     col = col * (1.0 - 0.14 * g - 0.04 * gf)[..., None]              # the gathered strands, and fine streaks between them
     return np.clip(col, 0, 1)
 
@@ -782,7 +779,7 @@ FACE_C = (0.0, fcy, 0.14); CAV_R = (0.255, 0.31, 0.21)          # cavity around 
 BUN_C = (0.23, 2.74, -0.04); BUN_R = 0.10
 # the hair is gathered to the bun: strands sweep over the head and meet there, like meridians at a pole
 _bp = unit(np.array(BUN_C, np.float32) - np.array(HAIR_C, np.float32)); _be1 = unit(np.cross(_bp, (0, 1, 0))); _be2 = np.cross(_bp, _be1)
-def hair_strands(X, Y_, Z, n=9, width=0.11, wave=0.02):
+def hair_strands(X, Y_, Z, n=9, width=0.11, wave=0.10):
     """0..1 groove mask of n strands converging on the bun, from the direction of (X, Y, Z) seen from the head's centre.
     Fades out at the bun (where they meet), at the far point opposite it, and over the brow."""
     vx = X - HAIR_C[0]; vy = Y_ - HAIR_C[1]; vz = Z - HAIR_C[2]
@@ -790,7 +787,7 @@ def hair_strands(X, Y_, Z, n=9, width=0.11, wave=0.02):
     cp = vx * _bp[0] + vy * _bp[1] + vz * _bp[2]
     az = np.arctan2(vx * _be2[0] + vy * _be2[1] + vz * _be2[2], vx * _be1[0] + vy * _be1[1] + vz * _be1[2])
     psi = np.arccos(np.clip(cp, -1, 1))
-    az = az + wave * np.sin(2.0 * psi + 3.0 * az) + 0.09 * np.sin(2.0 * az + 1.0)   # unevenly spaced; wave kept tiny so each strand runs straight to the bun
+    az = az + wave * np.sin(2.0 * psi + 3.0 * az) + 0.09 * np.sin(2.0 * az + 1.0)   # a gentle sweep, unevenly spaced
     m = ((az * n / (2 * np.pi)) % 1.0) - 0.5
     g = np.exp(-(m / width) ** 2)
     g = g * smooth((psi - 0.32) / 0.25) * smooth((2.45 - psi) / 0.35)
