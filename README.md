@@ -32,6 +32,8 @@ viewer edits it directly; edits are suggestions that get applied in the generato
 3. Apply the suggestions in `tools/build_model.py` / `tools/build_body.py` / `tools/build_texture.py`, rebuild
    (`pwsh -File tools/build_all.ps1`); the viewer reloads the new file and parks the old edits as `.previous.json`.
    `viewer_report.py --archive` keeps an applied set under `model/suggestions/<timestamp>/`.
+4. `python tools/check_islands.py` after a rebuild: it lists triangles whose UVs leave their atlas island (a wrong
+   colour patch on the model is usually that, or a UV sitting on an island's edge).
 
 ## Building
 
