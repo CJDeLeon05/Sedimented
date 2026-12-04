@@ -16,7 +16,7 @@ namespace Sedimented
     {
         public const string Guid = "bigbootyteam.thesedimented";
         public const string Name = "TheSedimented";
-        public const string Version = "1.0.2";
+        public const string Version = "1.0.3";
         public const float BodyHeight = 2.4f;     // her physics capsule; the model's feet sit at its bottom
 
         internal static Plugin Instance;
@@ -90,7 +90,7 @@ namespace Sedimented
             ShadeStrength = Config.Bind("Blackout", "ShadeStrength", 0.92f, "How dark the screen gets (0-1).");
             MusicVolume = Config.Bind("Audio", "MusicVolume", 0.8f, "Her theme while she hunts.");
             VoiceVolume = Config.Bind("Audio", "VoiceVolume", 1.0f, "The shh / detected / lights sounds.");
-            PreviewKey = Config.Bind("Testing", "PreviewModelKey", new KeyboardShortcut(KeyCode.F4), "Spawns a static copy of her model in front of you (no AI). Shift removes them. Use ModTestKit's F6 to spawn the real enemy.");
+            PreviewKey = Config.Bind("Testing", "PreviewModelKey", KeyboardShortcut.Empty, "Off unless you set a key (e.g. F4). Spawns a static copy of her model in front of you (no AI); Shift+key removes them.");
             SpawnDistance = Config.Bind("Testing", "PreviewDistance", 4f, "How far in front of you the preview appears.");
 
             string dir = Path.GetDirectoryName(Info.Location);
