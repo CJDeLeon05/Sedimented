@@ -370,6 +370,11 @@ if os.path.exists(ao_path):
         x0, y0, w, h = rects[name]
         occ = ao[y0:y0 + h, x0:x0 + w]
         atlas[y0:y0 + h, x0:x0 + w] *= (1 - AO_STRENGTH + AO_STRENGTH * occ ** 1.4)[..., None]
+    # the seam gutters were copied before the AO: refresh them, or the triangles straddling a cylindrical island's
+    # seam sample unshaded cloth and draw a light stripe down the back (the overskirt's centre back, ping B1)
+    for name in ("skirt", "overskirt", "sash", "torso", "hair", "sleeve_R", "sleeve_L"):
+        x0, y0, w, h = rects[name]; _wr = HAIR_WRAP if name == "hair" else 12
+        atlas[y0:y0 + h, x0 - _wr:x0] = atlas[y0:y0 + h, x0 + w - _wr:x0 + w]; atlas[y0:y0 + h, x0 + w:x0 + w + _wr] = atlas[y0:y0 + h, x0:x0 + _wr]
     print("applied AO")
 
 # normal map from the height layer (tangent space, +Y up as Unity reads it)
