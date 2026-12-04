@@ -1,3 +1,5 @@
+- **1.0.4**
+    - Fixed the dark purple patches on her hair and bun.
 - **1.0.3**
     - Removed the model-preview key (F4) that shipped in 1.0.2.
 - **1.0.2**
