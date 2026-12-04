@@ -17,12 +17,14 @@ Other enemies caught in her blackout are frozen too, so standing still is genuin
 - `tools/build_model.py` — builds her mesh, rig and baked texture atlas from the sprites (`model/sedimented_model.json`, `model/sedimented_atlas.png`).
 - `tools/unity_build.ps1` + `unity/SedimentedImporter.cs` — headless Unity 6000.3 (the game's version) turns that into a skinned prefab and the `sedimented` asset bundle.
 - `model/bundle/sedimented` — the shipped bundle.
+- `model/sedimented.glb` — the same model as a standard glTF (rig, atlas, normal map), from `tools/export_glb.py`; what every tool outside Unity works with (the Ping Viewer, Blender, ...).
 
 ## Building
 
 ```
 python tools/build_model.py
 powershell -File tools/unity_build.ps1     # needs Unity 6000.3 and the SedimentedModel project
+python tools/export_glb.py                 # model/sedimented.glb for viewers and other tools
 dotnet build -c Release                    # installs into the r2modman profile next to this folder
 ```
 
