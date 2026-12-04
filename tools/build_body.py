@@ -62,10 +62,11 @@ def lathe_sdf(profile, X, Y_, Z, relief=None):
     d = np.maximum(d, ys[0] - Y_); d = np.maximum(d, Y_ - ys[-1])
     return d.astype(np.float32)
 
-def frill_field(X, Y_, Z, y_top, y_bot, k, phase, amp, flare, thickness=0.014, wobble=0.0):
+def frill_field(X, Y_, Z, y_top, y_bot, k, phase, amp, flare, thickness=0.014, wobble=0.0, zigzag=0.018, solid=False):
     """A frill: a thin sheet of cloth stitched to the skirt along y_top, hanging to a zigzag hem at y_bot.
     Its radius is the skirt's at the stitch line, flaring outward as it hangs, with k box pleats whose
-    amplitude grows from nothing at the stitch to `amp` at the hem; there is air under it."""
+    amplitude grows from nothing at the stitch to `amp` at the hem; there is air under it.
+    zigzag=0 gives a straight hem; solid=True fills the tier (a pleated drum cut flat at y_top and y_bot)."""
     prof = sorted(skirt_profile); ys = [r[0] for r in prof]
     a = float(np.interp(y_top, ys, [r[1] for r in prof])); zf = float(np.interp(y_top, ys, [r[2] for r in prof])); zb = float(np.interp(y_top, ys, [r[3] for r in prof]))
     th = np.arctan2(X, -Z); sn, cs = np.sin(th), np.cos(th)
@@ -76,8 +77,8 @@ def frill_field(X, Y_, Z, y_top, y_bot, k, phase, amp, flare, thickness=0.014, w
     spread = t ** 2.2                                                                            # hangs straight, then curves out toward the floor
     R = R0 + flare * spread + amp * (0.25 + 0.75 * spread) * tri * (1 + wobble * np.sin(3 * th + 1))
     rho = np.sqrt(X * X + Z * Z)
-    sheet = np.abs(rho - R) - thickness / 2
-    hem = y_bot + 0.018 * (0.5 - tri)                                                            # the troughs hang lower: a zigzag edge
+    sheet = (rho - R) if solid else np.abs(rho - R) - thickness / 2
+    hem = y_bot + zigzag * (0.5 - tri)                                                           # the troughs hang lower: a zigzag edge
     sheet = np.maximum(sheet, hem - Y_); sheet = np.maximum(sheet, Y_ - y_top)
     return sheet.astype(np.float32)
 
@@ -111,11 +112,13 @@ ARMS = {"R": (np.array(SH_R, np.float32), np.array(EL_R, np.float32), np.array(W
 def body_fields(X, Y_, Z):
     f = {}
     f["skirt"] = lathe_sdf(skirt_profile, X, Y_, Z, relief=skirt_relief_v2)
-    f["skirt"] = np.maximum(f["skirt"], Y(352) - Y_)                                               # the solid skirt ends under the main frill's top
-    # the tiers on the sprite's rows: each hangs almost straight, then curves outward near its hem so the
-    # flounce lies out flatter over the floor (a trumpet foot) instead of dropping straight down
-    f["frill"] = np.minimum(frill_field(X, Y_, Z, Y(302), Y(331), 22, 1.2, 0.045, 0.08, wobble=0.25),
-                            frill_field(X, Y_, Z, Y(333), Y(369), 28, 0.3, 0.070, 0.16, wobble=0.3))
+    # the hem is three pieces cut cleanly on the sprite's tier lines (the user's cut planes A3 = row 300, A2 = row 332):
+    # the lumpy skirt body ends flat at row 300; the small tier is a solid pleated drum from 300 to 332 with a straight
+    # hem; the flounce is a solid pleated drum from 332 to the floor, curving outward near its zigzag hem so it lies
+    # out flatter over the floor (a trumpet foot). Hard unions, so each step stays sharp.
+    f["skirt"] = np.maximum(f["skirt"], Y(300) - Y_)
+    f["frill"] = np.minimum(frill_field(X, Y_, Z, Y(300), Y(332), 22, 1.2, 0.045, 0.08, wobble=0.25, zigzag=0.0, solid=True),
+                            frill_field(X, Y_, Z, Y(332), Y(369), 28, 0.3, 0.070, 0.16, wobble=0.3, solid=True))
     f["torso"] = lathe_sdf(torso_profile, X, Y_, Z, relief=torso_relief)
     f["neck"] = sd_capsule(X, Y_, Z, NECK_A, NECK_B, 0.075, 0.075)
     # the drape, sculpted like the sprite: three rolled swags across the back, each sagging at the centre and
