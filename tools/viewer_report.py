@@ -50,7 +50,7 @@ by_name = {name: k for k, (name, _, _) in enumerate(parts)}
 def part_for(key=None, name=None):
     """The viewer's object key is its depth-first index: 0 = the scene root, then the parts in file order."""
     if name in by_name: return by_name[name]
-    if key is not None and 1 <= int(key) <= len(parts): return int(key) - 1
+    if key is not None and str(key).isdigit() and 1 <= int(key) <= len(parts): return int(key) - 1
     return None
 
 # ---- parts moved, rotated, scaled
@@ -111,10 +111,10 @@ if strokes:
         ok = dxyz > 1e-6; dens[k] = float(np.median(duv[ok] / dxyz[ok])) if ok.any() else 1000.0
     for si, s in enumerate(strokes):
         col = s.get("color", "#ff0000").lstrip("#"); rgb = tuple(int(col[i:i + 2], 16) for i in (0, 2, 4)); op = float(s.get("opacity", 1))
-        touched = {}; isl = {}; n = 0
+        touched = {}; isl = {}; n = 0; skipped = {}
         for d in s["dabs"]:
-            k = part_for(d[0]); 
-            if k is None: continue
+            k = part_for(d[0])
+            if k is None: skipped[d[0]] = skipped.get(d[0], 0) + 1; continue
             name, idx, _ = parts[k]; P = m["V"][idx]; T = m["UV"][idx]; c = np.asarray(d[1:4], np.float32); r = float(d[7])
             near = np.where(np.linalg.norm(P - c, axis=1) <= r)[0]
             if not len(near): near = [int(np.argmin(np.linalg.norm(P - c, axis=1)))]
@@ -125,6 +125,7 @@ if strokes:
                 box = [u * S - ruv, v * S - ruv, u * S + ruv, v * S + ruv]
                 dl.ellipse(box, fill=rgb + (int(255 * min(1, op)),)); dm.ellipse(box, fill=255)
         say(f"- stroke {si + 1}: #{col}, {n} dabs on " + ", ".join(f"{a} ({b})" for a, b in touched.items()) + "; atlas islands " + ", ".join(f"{a} ({b})" for a, b in sorted(isl.items(), key=lambda t: -t[1])))
+        if skipped: say("  (not on a model part, skipped: " + ", ".join(f"{a} ({b} dabs)" for a, b in skipped.items()) + ")")
     Image.alpha_composite(atlas, layer).convert("RGB").save(os.path.join(ROOT, "model", "viewer_paint_overlay.png"))
     mask.save(os.path.join(ROOT, "model", "viewer_paint_mask.png"))
     say("  overlay: model/viewer_paint_overlay.png   mask: model/viewer_paint_mask.png  (2048, atlas space)")

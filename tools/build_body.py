@@ -230,8 +230,9 @@ place("skirt", 16, 16, 2560, 1400)        # u around, v up: 2.5 m circumference 
 place("overskirt", 2600, 16, 1480, 700)   # the draped layer gets its own island (it lies over the skirt)
 place("sash", 2600, 740, 1480, 120)
 place("torso", 16, 1440, 1024, 560)
-place("hair", 1064, 1440, 1024, 560)
-place("sleeve_R", 2104, 1440, 960, 560)
+place("sleeve_R", 1064, 1440, 960, 560)
+place("hair", 2300, 1440, 1024, 560)        # 276 px free on its left, 772 on its right: room for the seam wrap (HAIR_WRAP)
+HAIR_WRAP = 256                               # the hair's seam gutter, both sides (the other cylindrical islands get 12)
 place("sleeve_L", 2104, 2016, 960, 560)
 place("face", 16, 2016, 768, 512)         # the projected face, as before
 place("fan", 800, 2016, 400, 692)         # fan crop rect (same size the generator uses at 4x)
@@ -269,8 +270,22 @@ def body_uv(P, n):
     if n.startswith("upper"): return rect_uv("sleeve_" + n[-1], th * 0.5, np.clip(t, 0, 1))
     return rect_uv("sleeve_" + n[-1], 0.5 + th * 0.5, np.clip(t, 0, 1))
 def hair_uv2(P):
+    # raw theta round the head's axis; the crown pinch (hair_pinch) is applied AFTER the seam split, so that a
+    # triangle straddling the back seam is unwrapped on the raw angle (a jump of ~1) and not on the pinched one
     th = (math.atan2(float(P[0]), (float(P[2]) - HAIR_C[2])) + math.pi) / (2 * math.pi)
     return rect_uv("hair", th, np.clip((float(P[1]) - HAIR_LO) / (HAIR_HI - HAIR_LO), 0, 1))
+def hair_pinch(verts, uvs, extra):
+    """Pinch the hair island's u towards the middle near the head's axis (the pole of the cylindrical mapping),
+    so the triangles round the crown do not each span the whole island. Works on the unwrapped u (which may lie
+    just outside the island after split_seam), so seam triangles pinch to the same place from both sides."""
+    x, y, w, h = rects["hair"]
+    for i, n in enumerate(extra):
+        if n != "hair": continue
+        P = verts[i]; th = (uvs[i][0] * ATLAS - x) / w
+        r_axis = math.hypot(float(P[0]), float(P[2]) - HAIR_C[2])
+        th = 0.5 + (th - 0.5) * float(smooth((r_axis - 0.03) / 0.10))
+        uvs[i][0] = (x + th * w) / ATLAS
+    return uvs
 
 # a cylindrical seam: triangles that straddle theta = 0/1 need duplicated vertices on one side
 def split_seam(verts, faces, normals, uvs, weights, extra):
@@ -284,6 +299,10 @@ def split_seam(verts, faces, normals, uvs, weights, extra):
         if rw > 0 and (max(us) - min(us)) > 0.25 * rw:
             # duplicate the vertices on the "high u" side with u shifted down by the rect width
             hi = [i for i in f if uvs[i][0] > (min(us) + max(us)) / 2]
+            # ...but only when that makes the triangle narrower in u: a wide triangle near the hair's crown
+            # (the pole of the mapping) is not a straddle, and shifting it would send it into the next island
+            shifted = [uvs[i][0] - rw if i in hi else uvs[i][0] for i in f]
+            if (max(shifted) - min(shifted)) >= (max(us) - min(us)): continue
             for k in range(3):
                 i = f[k]
                 if i in hi:
@@ -342,6 +361,7 @@ def split_rects(verts, faces, normals, uv_a, uv_b, in_b, weights, name_a, name_b
 hv, hf, hn, huv, HBW, HEX = split_rects(hv, hf, hn, huv, huv_lock, is_lock, HBW, "hair", "lock")
 print(f"lock island: {int(is_lock.sum())} verts")
 hv, hf, hn, huv, HBW, HEX = split_seam(hv, hf, hn, huv, HBW, HEX)
+huv = hair_pinch(hv, huv, HEX)
 print(f"seams split: body {len(bv)} verts, hair {len(hv)} verts")
 
 # ---------------------------------------------------------------- hands with jointed fingers, cuff lace seated in the rim, kept parts

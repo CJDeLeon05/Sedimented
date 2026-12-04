@@ -25,6 +25,7 @@ t0 = time.time(); exec(compile(src[:cut], "build_model.py(partial)", "exec")); p
 
 m = json.load(open(os.path.join(MODEL_DIR, "sedimented_model_v2.json")))
 rects = {k: tuple(v) for k, v in m["rects"].items()}
+HAIR_WRAP = 256                                  # the hair island's seam gutter (build_body.py places it with that room)
 ATLAS = 4096
 pal_info = json.load(open(os.path.join(MODEL_DIR, "palette.json")))
 PAL = np.array([p["rgb"] for p in pal_info["palette"]], np.float32); SHARE = np.array([p["share"] for p in pal_info["palette"]], np.float32)
@@ -142,6 +143,7 @@ def draw_decal(name, cx_px, cy_px, scale_x, scale_y, rect, wrap_u=False, rot_deg
 
 def rect_fill(name, img, wrap=12):
     """Fill a rect; cylindrical islands also get their opposite edge painted into the gutter so the seam samples cleanly."""
+    if name == "hair": wrap = HAIR_WRAP                      # the hair's seam-split triangles reach far past the island
     x0, y0, w, h = rects[name]; atlas[y0:y0 + h, x0:x0 + w] = img[:h, :w]
     if wrap and name in ("skirt", "overskirt", "sash", "torso", "hair", "sleeve_R", "sleeve_L"):
         atlas[y0:y0 + h, x0 - wrap:x0] = img[:h, w - wrap:w]; atlas[y0:y0 + h, x0 + w:x0 + w + wrap] = img[:h, :wrap]
@@ -374,8 +376,27 @@ if os.path.exists(ao_path):
 # cylindrical islands: copy each one's opposite edge into its gutter first, so the blur and the gradient see a
 # continuous surface across the UV seam instead of the neighbouring island (that made a dark line down the back of the hair)
 for _n in ("skirt", "overskirt", "sash", "torso", "hair", "sleeve_R", "sleeve_L"):
-    x0, y0, w, h = rects[_n]; _wr = 12
+    x0, y0, w, h = rects[_n]; _wr = HAIR_WRAP if _n == "hair" else 12
     HEIGHT[y0:y0 + h, x0 - _wr:x0] = HEIGHT[y0:y0 + h, x0 + w - _wr:x0 + w]; HEIGHT[y0:y0 + h, x0 + w:x0 + w + _wr] = HEIGHT[y0:y0 + h, x0:x0 + _wr]
+# every island: extend its edge texels a few pixels into the unused atlas around it, so a UV that sits exactly on an
+# island's border (the lock island clips its coordinates to the edge) does not get the dark background blended in
+# by the texture filter and the mipmaps. Nearest island wins, ring by ring; the cylindrical gutters above are kept.
+EDGE_PAD = 6
+_filled = np.zeros((ATLAS, ATLAS), bool)
+for _n, (x0, y0, w, h) in rects.items():
+    _wr = (HAIR_WRAP if _n == "hair" else 12) if _n in ("skirt", "overskirt", "sash", "torso", "hair", "sleeve_R", "sleeve_L") else 0
+    _filled[y0:y0 + h, x0 - _wr:x0 + w + _wr] = True
+for _d in range(1, EDGE_PAD + 1):
+    for _n, (x0, y0, w, h) in rects.items():
+        _wr = (HAIR_WRAP if _n == "hair" else 12) if _n in ("skirt", "overskirt", "sash", "torso", "hair", "sleeve_R", "sleeve_L") else 0
+        xa, xb = x0 - _wr, x0 + w + _wr                                       # the island incl. its seam gutter
+        for ys, yd in ((y0, y0 - _d), (y0 + h - 1, y0 + h - 1 + _d)):        # a row above / below
+            if 0 <= yd < ATLAS:
+                m_ = ~_filled[yd, xa:xb]; atlas[yd, xa:xb][m_] = atlas[ys, xa:xb][m_]; HEIGHT[yd, xa:xb][m_] = HEIGHT[ys, xa:xb][m_]; _filled[yd, xa:xb] |= m_
+        for xs, xd in ((xa, xa - _d), (xb - 1, xb - 1 + _d)):                # a column left / right
+            if 0 <= xd < ATLAS:
+                m_ = ~_filled[y0:y0 + h, xd]; atlas[y0:y0 + h, xd][m_] = atlas[y0:y0 + h, xs][m_]; HEIGHT[y0:y0 + h, xd][m_] = HEIGHT[y0:y0 + h, xs][m_]; _filled[y0:y0 + h, xd] |= m_
+print(f"padded island edges by {EDGE_PAD} px")
 hgt = np.asarray(Image.fromarray((np.clip(HEIGHT * 0.5 + 0.5, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))).astype(np.float32) / 255 * 2 - 1
 gx = np.roll(hgt, -1, 1) - np.roll(hgt, 1, 1); gy = np.roll(hgt, -1, 0) - np.roll(hgt, 1, 0)
 NSTR = 6.0
